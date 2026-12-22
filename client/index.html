@@ -15,18 +15,27 @@
   <link rel="manifest" href="/static/site.webmanifest" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Syne:wght@700;800&display=swap" />
-  <link rel="stylesheet" href="/static/css/loading.css?v=3.20.1" />
-  <link rel="stylesheet" href="/static/css/account-menu.css?v=3.20.1" />
-  <link rel="stylesheet" href="/static/css/kyro-hero.css?v=3.20.1" />
+  <link rel="stylesheet" id="tx-gfonts" media="print" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Syne:wght@700;800&display=swap" />
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Syne:wght@700;800&display=swap" /></noscript>
+  <link rel="preload" as="style" href="/static/css/tokens.css?v=3.21.0" />
+  <link rel="preload" as="style" href="/static/css/theme.css?v=3.21.0" />
+  <link rel="stylesheet" href="/static/css/loading.css?v=3.21.0" />
+  <link rel="stylesheet" href="/static/css/account-menu.css?v=3.21.0" />
+  <link rel="stylesheet" href="/static/css/kyro-hero.css?v=3.21.0" />
   <script defer src="/static/js/kyro.js?v=3.20.2"></script>
   <script>
     (function(){try{var t=localStorage.getItem('tarvyx_theme');if(t!=='light'&&t!=='dark'){t='dark';}document.documentElement.dataset.theme=t;}catch(e){document.documentElement.dataset.theme='dark';}})();
     (function(){try{if(localStorage.getItem('tx-sb-mini')==='1')document.documentElement.classList.add('sb-mini');}catch(e){}})();
+    (function(){var s=document.createElement('style');s.textContent='html,body{margin:0;background:#0f0b1f;color:#f8fafc;}html[data-theme="light"],html[data-theme="light"] body{background:#f6f7fb;color:#111827;}#tx-boot-loader{position:fixed;inset:0;z-index:99999;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#0f0b1f;color:#f8fafc;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;transition:opacity .18s ease;}html[data-theme="light"] #tx-boot-loader{background:#f6f7fb;color:#111827;}#tx-boot-loader.is-done{opacity:0;pointer-events:none;}#tx-boot-loader .tx-boot-ring{width:34px;height:34px;border-radius:50%;border:3px solid rgba(168,85,247,.22);border-top-color:#a855f7;animation:txBootSpin .7s linear infinite;}#tx-boot-loader .tx-boot-title{font-size:14px;font-weight:600;letter-spacing:.01em;opacity:.92;}@keyframes txBootSpin{to{transform:rotate(360deg);}}';document.head.appendChild(s);})();
+    (function(){var f=document.getElementById('tx-gfonts');if(!f)return;if(f.sheet){f.media='all';}else{f.addEventListener('load',function(){f.media='all';},{once:true});}})();
   </script>
   <title>TarvyX Edu-Tech</title>
 </head>
 <body>
+  <div id="tx-boot-loader" role="status" aria-live="polite">
+    <div class="tx-boot-ring"></div>
+    <span class="tx-boot-title">Loading TarvyX…</span>
+  </div>
   <div id="root"></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>

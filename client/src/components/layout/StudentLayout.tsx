@@ -5,6 +5,7 @@ import { Avatar } from "@/components/Avatar";
 import { AccountMenu } from "@/components/AccountMenu";
 import { useTheme } from "@/context/ThemeContext";
 import { useSpa } from "@/context/SpaContext";
+import { API_BASE, apiUrl } from "@/services/spaClient";
 import { usePageTitle, useStylesheets } from "@/hooks/usePortalHead";
 import { avatarSrc } from "@/types/spa";
 
@@ -32,7 +33,7 @@ export function StudentLayout({
   title,
   page,
   context,
-  assetV = "3.20.1",
+  assetV = "3.21.0",
   aiTutorOn = false,
   avatarIds,
   children,
@@ -62,22 +63,23 @@ export function StudentLayout({
   ]);
 
   useEffect(() => {
-    let active = true;
-    fetch("/api/notices", { credentials: "same-origin" })
+    if (!notifOpen || noticesLoaded) return;
+    const controller = new AbortController();
+    fetch(apiUrl("/api/notices"), { credentials: API_BASE ? "include" : "same-origin", signal: controller.signal })
       .then((r) => (r.ok ? r.json() : { notices: [] }))
       .then((d) => {
-        if (active) {
+        if (!controller.signal.aborted) {
           setNotices(Array.isArray(d.notices) ? d.notices : []);
           setNoticesLoaded(true);
         }
       })
       .catch(() => {
-        if (active) setNoticesLoaded(true);
+        if (!controller.signal.aborted) setNoticesLoaded(true);
       });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [page]);
+  }, [notifOpen, noticesLoaded]);
 
   useEffect(() => {
     if (popupMsgsRef.current) {

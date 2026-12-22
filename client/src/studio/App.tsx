@@ -24,7 +24,11 @@ const BoardEditor = lazy(() => import("./pages/BoardEditor"));
 
 export default function StudioApp() {
   usePageTitle("Teacher Portal · TarvyX");
-  useStylesheets([studioTokensUrl, studioAppUrl]);
+  const stylesReady = useStylesheets([studioTokensUrl, studioAppUrl], "studio");
+
+  if (!stylesReady) {
+    return <Spinner label="Opening Teaching Studio…" />;
+  }
 
   return (
     <div data-studio-root="1">

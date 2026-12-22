@@ -27,14 +27,34 @@
   gap: 12px;
   background: #0f0b1f;
   color: #f8fafc;
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+
+html[data-theme="light"] .tx-spa-splash {
+  background: #f6f7fb;
+  color: #111827;
+}
+
+.tx-spa-splash--overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  min-height: 100dvh;
+}
+
+.tx-spa-hint {
+  font-size: 0.82rem;
+  opacity: 0.72;
+  max-width: 320px;
+  text-align: center;
+  line-height: 1.4;
 }
 
 .tx-spa-spinner {
-  width: 28px;
-  height: 28px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
-  border: 3px solid rgba(168, 85, 247, 0.25);
+  border: 3px solid rgba(168, 85, 247, 0.22);
   border-top-color: #a855f7;
   animation: tx-spin 0.7s linear infinite;
 }

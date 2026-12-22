@@ -1,8 +1,18 @@
 import { lazy } from "react";
 import type React from "react";
 import type { SpaPayload } from "@/types/spa";
+import {
+  activateStyleGroup,
+  areStylesheetsLoaded,
+  loadStylesheets,
+  waitForInitialStylesheets,
+  type StyleGroup,
+} from "@/hooks/usePortalHead";
+import teacherSidebarUrl from "@/components/layout/teacherSidebar.css?url";
+import studioTokensUrl from "@/studio/styles/tokens.css?url";
+import studioAppUrl from "@/studio/styles/app.css?url";
 
-// Auth
+// Auth (statically bundled for instant login paint)
 import {
   StudentLoginPage,
   TeacherLoginPage,
@@ -13,66 +23,102 @@ import {
   SetPasswordPage,
 } from "./auth/AuthPages";
 
-// Student
-const DashboardPage = lazy(() => import("./student/StudentDashboard").then(module => ({ default: module.DashboardPage })));
-const HomeworkPage = lazy(() => import("./student/HomeworkPages").then(module => ({ default: module.HomeworkPage })));
-const HomeworkDetailPage = lazy(() => import("./student/HomeworkPages").then(module => ({ default: module.HomeworkDetailPage })));
-const ProjectsPage = lazy(() => import("./student/ProjectsPage").then(module => ({ default: module.ProjectsPage })));
-const ResourcesPage = lazy(() => import("./student/ResourcesPage").then(module => ({ default: module.ResourcesPage })));
-const ExamListPage = lazy(() => import("./student/ExamListPage").then(module => ({ default: module.ExamListPage })));
-const ExamTakePage = lazy(() => import("./student/ExamTakePage").then(module => ({ default: module.ExamTakePage })));
-const TimetablePage = lazy(() => import("./student/TimetablePage").then(module => ({ default: module.TimetablePage })));
-const StudentAttendancePage = lazy(() => import("./student/StudentAttendancePage").then(module => ({ default: module.StudentAttendancePage })));
-const ProgressPage = lazy(() => import("./student/ProgressPage").then(module => ({ default: module.ProgressPage })));
-const LeaderboardPage = lazy(() => import("./student/LeaderboardPage").then(module => ({ default: module.LeaderboardPage })));
-const NotificationsPage = lazy(() => import("./student/NotificationsPage").then(module => ({ default: module.NotificationsPage })));
-const CommunityPage = lazy(() => import("./student/CommunityPage").then(module => ({ default: module.CommunityPage })));
-const ProfilePage = lazy(() => import("./student/ProfilePage").then(module => ({ default: module.ProfilePage })));
-const HelpdeskPage = lazy(() => import("./student/HelpdeskPages").then(module => ({ default: module.HelpdeskPage })));
-const HelpdeskDetailPage = lazy(() => import("./student/HelpdeskPages").then(module => ({ default: module.HelpdeskDetailPage })));
-const AiTutorPage = lazy(() => import("./student/AiTutorPage").then(module => ({ default: module.AiTutorPage })));
-const AiTutorSoonPage = lazy(() => import("./student/AiTutorSoonPage").then(module => ({ default: module.AiTutorSoonPage })));
-
-// Teacher
-const TeacherProfilePage = lazy(() => import("./teacher/TeacherProfilePage").then(module => ({ default: module.TeacherProfilePage })));
-const TeacherAttendancePage = lazy(() => import("./teacher/TeacherAttendancePage").then(module => ({ default: module.TeacherAttendancePage })));
-const TeacherHelpdeskPage = lazy(() => import("./teacher/TeacherHelpdeskPages").then(module => ({ default: module.TeacherHelpdeskPage })));
-const TeacherHelpdeskDetailPage = lazy(() => import("./teacher/TeacherHelpdeskPages").then(module => ({ default: module.TeacherHelpdeskDetailPage })));
-const TeacherPtmPage = lazy(() => import("./teacher/TeacherPtmPage").then(module => ({ default: module.TeacherPtmPage })));
-
-// Parent
-const ParentDashboardPage = lazy(() => import("./parent/ParentDashboardPage").then(module => ({ default: module.ParentDashboardPage })));
-const ParentAttendancePage = lazy(() => import("./parent/ParentDashboardPage").then(module => ({ default: module.ParentAttendancePage })));
-const ParentBillsPage = lazy(() => import("./parent/ParentBillsPage").then(module => ({ default: module.ParentBillsPage })));
-const ParentHelpdeskPage = lazy(() => import("./parent/ParentHelpdeskPages").then(module => ({ default: module.ParentHelpdeskPage })));
-const ParentHelpdeskDetailPage = lazy(() => import("./parent/ParentHelpdeskPages").then(module => ({ default: module.ParentHelpdeskDetailPage })));
-
-// Admin
-const AdminDashboardPage = lazy(() => import("./admin/AdminDashboardPage").then(module => ({ default: module.AdminDashboardPage })));
-const AdminAnalyticsPage = lazy(() => import("./admin/AdminAnalyticsPage").then(module => ({ default: module.AdminAnalyticsPage })));
-const AdminStudentsPage = lazy(() => import("./admin/AdminStudentsPages").then(module => ({ default: module.AdminStudentsPage })));
-const AdminStudentDetailPage = lazy(() => import("./admin/AdminStudentsPages").then(module => ({ default: module.AdminStudentDetailPage })));
-const AdminTeachersPage = lazy(() => import("./admin/AdminTeachersPage").then(module => ({ default: module.AdminTeachersPage })));
-const AdminParentsPage = lazy(() => import("./admin/AdminParentsPages").then(module => ({ default: module.AdminParentsPage })));
-const AdminParentDetailPage = lazy(() => import("./admin/AdminParentsPages").then(module => ({ default: module.AdminParentDetailPage })));
-const AdminAdminsPage = lazy(() => import("./admin/AdminAdminsPage").then(module => ({ default: module.AdminAdminsPage })));
-const AdminClassesPage = lazy(() => import("./admin/AdminClassesPage").then(module => ({ default: module.AdminClassesPage })));
-const AdminPeriodsPage = lazy(() => import("./admin/AdminPeriodsPage").then(module => ({ default: module.AdminPeriodsPage })));
-const AdminTimetablePage = lazy(() => import("./admin/AdminTimetablePage").then(module => ({ default: module.AdminTimetablePage })));
-const AdminTeacherTimetablePage = lazy(() => import("./admin/AdminTeacherTimetablePage").then(module => ({ default: module.AdminTeacherTimetablePage })));
-const AdminTeacherAttendancePage = lazy(() => import("./admin/AdminTeacherAttendancePage").then(module => ({ default: module.AdminTeacherAttendancePage })));
-const AdminAttendanceReportPage = lazy(() => import("./admin/AdminAttendanceReportPage").then(module => ({ default: module.AdminAttendanceReportPage })));
-const AdminBillsPage = lazy(() => import("./admin/AdminBillsPage").then(module => ({ default: module.AdminBillsPage })));
-const AdminNotificationsPage = lazy(() => import("./admin/AdminNotificationsPage").then(module => ({ default: module.AdminNotificationsPage })));
-const AdminTicketsPage = lazy(() => import("./admin/AdminTicketsPages").then(module => ({ default: module.AdminTicketsPage })));
-const AdminTicketDetailPage = lazy(() => import("./admin/AdminTicketsPages").then(module => ({ default: module.AdminTicketDetailPage })));
-const AdminActivityPage = lazy(() => import("./admin/AdminActivityPage").then(module => ({ default: module.AdminActivityPage })));
-const AdminSystemPage = lazy(() => import("./admin/AdminSystemPage").then(module => ({ default: module.AdminSystemPage })));
-const AdminProfilePage = lazy(() => import("./admin/AdminProfilePage").then(module => ({ default: module.AdminProfilePage })));
-const AdminChangePasswordPage = lazy(() => import("./admin/AdminChangePasswordPage").then(module => ({ default: module.AdminChangePasswordPage })));
-const AdminDeniedPage = lazy(() => import("./admin/AdminDeniedPage").then(module => ({ default: module.AdminDeniedPage })));
+export const DEFAULT_ASSET_V = "3.21.0";
 
 export type SpaPageComponent = React.ComponentType<{ payload: SpaPayload }>;
+
+type PageLoader = () => Promise<{ default: SpaPageComponent }>;
+
+const loadedTemplates = new Set<string>([
+  "login.html",
+  "teacher_login.html",
+  "parent_login.html",
+  "admin_login.html",
+  "verify_otp.html",
+  "forgot_password.html",
+  "set_password.html",
+]);
+const templatePromises = new Map<string, Promise<void>>();
+
+const PAGE_LOADERS: Record<string, PageLoader> = {
+  // Student
+  "dashboard.html": () => import("./student/StudentDashboard").then((m) => ({ default: m.DashboardPage })),
+  "homework.html": () => import("./student/HomeworkPages").then((m) => ({ default: m.HomeworkPage })),
+  "homework_detail.html": () => import("./student/HomeworkPages").then((m) => ({ default: m.HomeworkDetailPage })),
+  "projects.html": () => import("./student/ProjectsPage").then((m) => ({ default: m.ProjectsPage })),
+  "resources.html": () => import("./student/ResourcesPage").then((m) => ({ default: m.ResourcesPage })),
+  "exam_list.html": () => import("./student/ExamListPage").then((m) => ({ default: m.ExamListPage })),
+  "exam_take.html": () => import("./student/ExamTakePage").then((m) => ({ default: m.ExamTakePage })),
+  "timetable.html": () => import("./student/TimetablePage").then((m) => ({ default: m.TimetablePage })),
+  "student_attendance.html": () =>
+    import("./student/StudentAttendancePage").then((m) => ({ default: m.StudentAttendancePage })),
+  "progress.html": () => import("./student/ProgressPage").then((m) => ({ default: m.ProgressPage })),
+  "leaderboard.html": () => import("./student/LeaderboardPage").then((m) => ({ default: m.LeaderboardPage })),
+  "notifications.html": () => import("./student/NotificationsPage").then((m) => ({ default: m.NotificationsPage })),
+  "community.html": () => import("./student/CommunityPage").then((m) => ({ default: m.CommunityPage })),
+  "profile.html": () => import("./student/ProfilePage").then((m) => ({ default: m.ProfilePage })),
+  "helpdesk.html": () => import("./student/HelpdeskPages").then((m) => ({ default: m.HelpdeskPage })),
+  "helpdesk_detail.html": () => import("./student/HelpdeskPages").then((m) => ({ default: m.HelpdeskDetailPage })),
+  "aitutor.html": () => import("./student/AiTutorPage").then((m) => ({ default: m.AiTutorPage })),
+  "aitutor_soon.html": () => import("./student/AiTutorSoonPage").then((m) => ({ default: m.AiTutorSoonPage })),
+
+  // Teacher
+  "teacher_profile.html": () => import("./teacher/TeacherProfilePage").then((m) => ({ default: m.TeacherProfilePage })),
+  "teacher_attendance.html": () =>
+    import("./teacher/TeacherAttendancePage").then((m) => ({ default: m.TeacherAttendancePage })),
+  "teacher_helpdesk.html": () =>
+    import("./teacher/TeacherHelpdeskPages").then((m) => ({ default: m.TeacherHelpdeskPage })),
+  "teacher_helpdesk_detail.html": () =>
+    import("./teacher/TeacherHelpdeskPages").then((m) => ({ default: m.TeacherHelpdeskDetailPage })),
+  "teacher_ptm.html": () => import("./teacher/TeacherPtmPage").then((m) => ({ default: m.TeacherPtmPage })),
+
+  // Parent
+  "parent_dashboard.html": () =>
+    import("./parent/ParentDashboardPage").then((m) => ({ default: m.ParentDashboardPage })),
+  "parent_attendance.html": () =>
+    import("./parent/ParentDashboardPage").then((m) => ({ default: m.ParentAttendancePage })),
+  "parent_bills.html": () => import("./parent/ParentBillsPage").then((m) => ({ default: m.ParentBillsPage })),
+  "parent_helpdesk.html": () =>
+    import("./parent/ParentHelpdeskPages").then((m) => ({ default: m.ParentHelpdeskPage })),
+  "parent_helpdesk_detail.html": () =>
+    import("./parent/ParentHelpdeskPages").then((m) => ({ default: m.ParentHelpdeskDetailPage })),
+
+  // Admin
+  "admin_dashboard.html": () => import("./admin/AdminDashboardPage").then((m) => ({ default: m.AdminDashboardPage })),
+  "admin_analytics.html": () => import("./admin/AdminAnalyticsPage").then((m) => ({ default: m.AdminAnalyticsPage })),
+  "admin_students.html": () => import("./admin/AdminStudentsPages").then((m) => ({ default: m.AdminStudentsPage })),
+  "admin_student_detail.html": () =>
+    import("./admin/AdminStudentsPages").then((m) => ({ default: m.AdminStudentDetailPage })),
+  "admin_teachers.html": () => import("./admin/AdminTeachersPage").then((m) => ({ default: m.AdminTeachersPage })),
+  "admin_parents.html": () => import("./admin/AdminParentsPages").then((m) => ({ default: m.AdminParentsPage })),
+  "admin_parent_detail.html": () =>
+    import("./admin/AdminParentsPages").then((m) => ({ default: m.AdminParentDetailPage })),
+  "admin_admins.html": () => import("./admin/AdminAdminsPage").then((m) => ({ default: m.AdminAdminsPage })),
+  "admin_classes.html": () => import("./admin/AdminClassesPage").then((m) => ({ default: m.AdminClassesPage })),
+  "admin_periods.html": () => import("./admin/AdminPeriodsPage").then((m) => ({ default: m.AdminPeriodsPage })),
+  "admin_timetable.html": () => import("./admin/AdminTimetablePage").then((m) => ({ default: m.AdminTimetablePage })),
+  "admin_teacher_timetable.html": () =>
+    import("./admin/AdminTeacherTimetablePage").then((m) => ({ default: m.AdminTeacherTimetablePage })),
+  "admin_teacher_attendance.html": () =>
+    import("./admin/AdminTeacherAttendancePage").then((m) => ({ default: m.AdminTeacherAttendancePage })),
+  "admin_attendance_report.html": () =>
+    import("./admin/AdminAttendanceReportPage").then((m) => ({ default: m.AdminAttendanceReportPage })),
+  "admin_bills.html": () => import("./admin/AdminBillsPage").then((m) => ({ default: m.AdminBillsPage })),
+  "admin_notifications.html": () =>
+    import("./admin/AdminNotificationsPage").then((m) => ({ default: m.AdminNotificationsPage })),
+  "admin_tickets.html": () => import("./admin/AdminTicketsPages").then((m) => ({ default: m.AdminTicketsPage })),
+  "admin_ticket_detail.html": () =>
+    import("./admin/AdminTicketsPages").then((m) => ({ default: m.AdminTicketDetailPage })),
+  "admin_activity.html": () => import("./admin/AdminActivityPage").then((m) => ({ default: m.AdminActivityPage })),
+  "admin_system.html": () => import("./admin/AdminSystemPage").then((m) => ({ default: m.AdminSystemPage })),
+  "admin_profile.html": () => import("./admin/AdminProfilePage").then((m) => ({ default: m.AdminProfilePage })),
+  "admin_change_password.html": () =>
+    import("./admin/AdminChangePasswordPage").then((m) => ({ default: m.AdminChangePasswordPage })),
+  "admin_denied.html": () => import("./admin/AdminDeniedPage").then((m) => ({ default: m.AdminDeniedPage })),
+};
+
+const studioLoader = () => import("@/studio/App");
+export const StudioAppLazy = lazy(studioLoader);
 
 export const PAGE_REGISTRY: Record<string, SpaPageComponent> = {
   // Auth
@@ -83,63 +129,196 @@ export const PAGE_REGISTRY: Record<string, SpaPageComponent> = {
   "verify_otp.html": VerifyOtpPage,
   "forgot_password.html": ForgotPasswordPage,
   "set_password.html": SetPasswordPage,
-
-  // Student
-  "dashboard.html": DashboardPage,
-  "homework.html": HomeworkPage,
-  "homework_detail.html": HomeworkDetailPage,
-  "projects.html": ProjectsPage,
-  "resources.html": ResourcesPage,
-  "exam_list.html": ExamListPage,
-  "exam_take.html": ExamTakePage,
-  "timetable.html": TimetablePage,
-  "student_attendance.html": StudentAttendancePage,
-  "progress.html": ProgressPage,
-  "leaderboard.html": LeaderboardPage,
-  "notifications.html": NotificationsPage,
-  "community.html": CommunityPage,
-  "profile.html": ProfilePage,
-  "helpdesk.html": HelpdeskPage,
-  "helpdesk_detail.html": HelpdeskDetailPage,
-  "aitutor.html": AiTutorPage,
-  "aitutor_soon.html": AiTutorSoonPage,
-
-  // Teacher
-  "teacher_profile.html": TeacherProfilePage,
-  "teacher_attendance.html": TeacherAttendancePage,
-  "teacher_helpdesk.html": TeacherHelpdeskPage,
-  "teacher_helpdesk_detail.html": TeacherHelpdeskDetailPage,
-  "teacher_ptm.html": TeacherPtmPage,
-
-  // Parent
-  "parent_attendance.html": ParentAttendancePage,
-  "parent_dashboard.html": ParentDashboardPage,
-  "parent_bills.html": ParentBillsPage,
-  "parent_helpdesk.html": ParentHelpdeskPage,
-  "parent_helpdesk_detail.html": ParentHelpdeskDetailPage,
-
-  // Admin
-  "admin_dashboard.html": AdminDashboardPage,
-  "admin_analytics.html": AdminAnalyticsPage,
-  "admin_students.html": AdminStudentsPage,
-  "admin_student_detail.html": AdminStudentDetailPage,
-  "admin_teachers.html": AdminTeachersPage,
-  "admin_parents.html": AdminParentsPage,
-  "admin_parent_detail.html": AdminParentDetailPage,
-  "admin_admins.html": AdminAdminsPage,
-  "admin_classes.html": AdminClassesPage,
-  "admin_periods.html": AdminPeriodsPage,
-  "admin_timetable.html": AdminTimetablePage,
-  "admin_teacher_timetable.html": AdminTeacherTimetablePage,
-  "admin_teacher_attendance.html": AdminTeacherAttendancePage,
-  "admin_attendance_report.html": AdminAttendanceReportPage,
-  "admin_bills.html": AdminBillsPage,
-  "admin_notifications.html": AdminNotificationsPage,
-  "admin_tickets.html": AdminTicketsPage,
-  "admin_ticket_detail.html": AdminTicketDetailPage,
-  "admin_activity.html": AdminActivityPage,
-  "admin_system.html": AdminSystemPage,
-  "admin_profile.html": AdminProfilePage,
-  "admin_change_password.html": AdminChangePasswordPage,
-  "admin_denied.html": AdminDeniedPage,
+  ...Object.fromEntries(
+    Object.entries(PAGE_LOADERS).map(([tpl, loader]) => [tpl, lazy(loader) as unknown as SpaPageComponent])
+  ),
 };
+
+const AUTH_TEMPLATES = new Set([
+  "login.html",
+  "teacher_login.html",
+  "parent_login.html",
+  "admin_login.html",
+  "verify_otp.html",
+  "forgot_password.html",
+  "set_password.html",
+]);
+
+export function getTemplateStyleGroup(template: string): StyleGroup {
+  return template === "__studio__" ? "studio" : "portal";
+}
+
+export function getTemplateStylesheets(template: string, assetV = DEFAULT_ASSET_V): string[] {
+  if (template === "__studio__") {
+    return [studioTokensUrl, studioAppUrl];
+  }
+  if (AUTH_TEMPLATES.has(template)) {
+    return [`/static/css/tokens.css?v=${assetV}`, `/static/css/theme.css?v=${assetV}`];
+  }
+  if (template.startsWith("teacher_")) {
+    return [
+      `/static/css/tokens.css?v=${assetV}`,
+      `/static/css/app.css?v=${assetV}`,
+      `/static/css/teacher-icons.css?v=${assetV}`,
+      `/static/css/tt-status.css?v=${assetV}`,
+      `/static/css/theme.css?v=${assetV}`,
+      teacherSidebarUrl,
+    ];
+  }
+  if (template.startsWith("parent_") || template.startsWith("admin_")) {
+    return [
+      `/static/css/tokens.css?v=${assetV}`,
+      `/static/css/app.css?v=${assetV}`,
+      `/static/css/tt-status.css?v=${assetV}`,
+      `/static/css/theme.css?v=${assetV}`,
+    ];
+  }
+  return [
+    `/static/css/tokens.css?v=${assetV}`,
+    `/static/css/app.css?v=${assetV}`,
+    `/static/css/tt-status.css?v=${assetV}`,
+    `/static/css/mascot.css?v=${assetV}`,
+    `/static/css/theme.css?v=${assetV}`,
+  ];
+}
+
+export function preloadTemplate(template: string): Promise<void> {
+  if (loadedTemplates.has(template)) return Promise.resolve();
+  const pending = templatePromises.get(template);
+  if (pending) return pending;
+
+  let p: Promise<void>;
+  if (template === "__studio__") {
+    p = studioLoader()
+      .then(() => {
+        loadedTemplates.add(template);
+      })
+      .catch(() => {
+        templatePromises.delete(template);
+      });
+  } else {
+    const loader = PAGE_LOADERS[template];
+    if (!loader) return Promise.resolve();
+    p = loader()
+      .then(() => {
+        loadedTemplates.add(template);
+      })
+      .catch(() => {
+        templatePromises.delete(template);
+      });
+  }
+  templatePromises.set(template, p);
+  return p;
+}
+
+const EXACT_PATH_TEMPLATES: Record<string, string> = {
+  "/": "dashboard.html",
+  "/dashboard": "dashboard.html",
+  "/login": "login.html",
+  "/teacher/login": "teacher_login.html",
+  "/parent/login": "parent_login.html",
+  "/admin/login": "admin_login.html",
+  "/verify-otp": "verify_otp.html",
+  "/forgot-password": "forgot_password.html",
+  "/account/set-password": "set_password.html",
+  "/homework": "homework.html",
+  "/projects": "projects.html",
+  "/resources": "resources.html",
+  "/exams": "exam_list.html",
+  "/timetable": "timetable.html",
+  "/attendance": "student_attendance.html",
+  "/progress": "progress.html",
+  "/leaderboard": "leaderboard.html",
+  "/notifications": "notifications.html",
+  "/community": "community.html",
+  "/profile": "profile.html",
+  "/helpdesk": "helpdesk.html",
+  "/aitutor": "aitutor.html",
+  "/teacher/profile": "teacher_profile.html",
+  "/teacher/attendance": "teacher_attendance.html",
+  "/teacher/helpdesk": "teacher_helpdesk.html",
+  "/teacher/ptm": "teacher_ptm.html",
+  "/parent/dashboard": "parent_dashboard.html",
+  "/parent/attendance": "parent_attendance.html",
+  "/parent/bills": "parent_bills.html",
+  "/parent/helpdesk": "parent_helpdesk.html",
+  "/admin": "admin_dashboard.html",
+  "/admin/analytics": "admin_analytics.html",
+  "/admin/students": "admin_students.html",
+  "/admin/teachers": "admin_teachers.html",
+  "/admin/parents": "admin_parents.html",
+  "/admin/admins": "admin_admins.html",
+  "/admin/classes": "admin_classes.html",
+  "/admin/periods": "admin_periods.html",
+  "/admin/timetable": "admin_timetable.html",
+  "/admin/teacher-timetable": "admin_teacher_timetable.html",
+  "/admin/teacher-attendance": "admin_teacher_attendance.html",
+  "/admin/attendance-report": "admin_attendance_report.html",
+  "/admin/bills": "admin_bills.html",
+  "/admin/notifications": "admin_notifications.html",
+  "/admin/tickets": "admin_tickets.html",
+  "/admin/activity": "admin_activity.html",
+  "/admin/system": "admin_system.html",
+  "/admin/profile": "admin_profile.html",
+  "/admin/change-password": "admin_change_password.html",
+};
+
+export function guessTemplateForPath(rawHref: string): string | null {
+  const path = (rawHref.split("?")[0].split("#")[0] || "/").replace(/\/+$/, "") || "/";
+  if (path === "/teacher/studio" || path.startsWith("/teacher/studio/")) return "__studio__";
+  if (EXACT_PATH_TEMPLATES[path]) return EXACT_PATH_TEMPLATES[path];
+  if (path.startsWith("/homework/")) return "homework_detail.html";
+  if (path.startsWith("/exam/")) return "exam_take.html";
+  if (path.startsWith("/helpdesk/")) return "helpdesk_detail.html";
+  if (path.startsWith("/teacher/helpdesk/")) return "teacher_helpdesk_detail.html";
+  if (path.startsWith("/parent/helpdesk/")) return "parent_helpdesk_detail.html";
+  if (path.startsWith("/admin/students/")) return "admin_student_detail.html";
+  if (path.startsWith("/admin/parents/")) return "admin_parent_detail.html";
+  if (path.startsWith("/admin/tickets/")) return "admin_ticket_detail.html";
+  return null;
+}
+
+export function guessStylesheetsForPath(
+  rawHref: string,
+  assetV = DEFAULT_ASSET_V
+): { group: StyleGroup; hrefs: string[] } {
+  const tpl = guessTemplateForPath(rawHref);
+  if (tpl) {
+    return { group: getTemplateStyleGroup(tpl), hrefs: getTemplateStylesheets(tpl, assetV) };
+  }
+  const path = (rawHref.split("?")[0].split("#")[0] || "/").toLowerCase();
+  if (path.startsWith("/teacher/studio")) return { group: "studio", hrefs: getTemplateStylesheets("__studio__", assetV) };
+  if (path.startsWith("/teacher/")) return { group: "portal", hrefs: getTemplateStylesheets("teacher_profile.html", assetV) };
+  if (path.startsWith("/parent/")) return { group: "portal", hrefs: getTemplateStylesheets("parent_dashboard.html", assetV) };
+  if (path.startsWith("/admin")) return { group: "portal", hrefs: getTemplateStylesheets("admin_dashboard.html", assetV) };
+  return { group: "portal", hrefs: getTemplateStylesheets("dashboard.html", assetV) };
+}
+
+/** Check synchronously if a template or path already has its JS chunk and CSS loaded. */
+export function arePageAssetsReady(templateOrPath: string, assetV = DEFAULT_ASSET_V, isPath = false): boolean {
+  const tpl = isPath ? guessTemplateForPath(templateOrPath) : templateOrPath;
+  if (!tpl) return false;
+  if (PAGE_LOADERS[tpl] || tpl === "__studio__") {
+    if (!loadedTemplates.has(tpl)) return false;
+  }
+  return areStylesheetsLoaded(getTemplateStylesheets(tpl, assetV));
+}
+
+/** Warm CSS + lazy JS chunk in parallel (safe on boot & link hover; zero backend load). */
+export function preloadAssetsForPath(rawHref: string, assetV = DEFAULT_ASSET_V): void {
+  const { group, hrefs } = guessStylesheetsForPath(rawHref, assetV);
+  void loadStylesheets(hrefs, group);
+  const tpl = guessTemplateForPath(rawHref);
+  if (tpl) void preloadTemplate(tpl);
+}
+
+/**
+ * Guarantees ALL CSS (shell + route) AND the lazy page component JS chunk are loaded
+ * before revealing the page. Swaps opposite style group only after new CSS is ready.
+ */
+export async function preparePageAssets(template: string, assetV = DEFAULT_ASSET_V): Promise<void> {
+  const group = getTemplateStyleGroup(template);
+  const hrefs = getTemplateStylesheets(template, assetV);
+  await Promise.all([waitForInitialStylesheets(), loadStylesheets(hrefs, group), preloadTemplate(template)]);
+  activateStyleGroup(group);
+}

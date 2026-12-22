@@ -1,23 +1,37 @@
-import React, { lazy, Suspense } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import { BrowserRouter, Route, Routes } from "react-router-dom";
 import { ThemeProvider } from "@/context/ThemeContext";
 import { SpaProvider, useSpa } from "@/context/SpaContext";
-import { PAGE_REGISTRY } from "@/pages/registry";
+import { PAGE_REGISTRY, StudioAppLazy } from "@/pages/registry";
 import { KyroMount } from "@/components/KyroMount";
 
-const StudioApp = lazy(() => import("@/studio/App"));
+function SpaLoaderScreen({ label = "Loading TarvyX…", overlay = false }: { label?: string; overlay?: boolean }) {
+  const [slow, setSlow] = useState(false);
 
-function SpaLoaderScreen({ label = "Loading…" }: { label?: string }) {
+  useEffect(() => {
+    const t = window.setTimeout(() => setSlow(true), 4000);
+    return () => window.clearTimeout(t);
+  }, []);
+
   return (
-    <div className="tx-spa-splash" role="status" aria-live="polite">
+    <div
+      className={`tx-spa-splash${overlay ? " tx-spa-splash--overlay" : ""}`}
+      role="status"
+      aria-live="polite"
+    >
       <div className="tx-spa-spinner" />
       <span>{label}</span>
+      {slow && (
+        <span className="tx-spa-hint">
+          Waking up server — first visit can take a few seconds.
+        </span>
+      )}
     </div>
   );
 }
 
 function SpaPageRenderer() {
-  const { payload, error, reload } = useSpa();
+  const { payload, pageReady, transitioning, error, reload } = useSpa();
 
   if (error) {
     return (
@@ -31,7 +45,7 @@ function SpaPageRenderer() {
     );
   }
 
-  if (!payload) {
+  if (!payload || !pageReady) {
     return <SpaLoaderScreen label="Loading TarvyX…" />;
   }
 
@@ -47,7 +61,14 @@ function SpaPageRenderer() {
     );
   }
 
-  return <Suspense fallback={<SpaLoaderScreen />}><Page payload={payload} /></Suspense>;
+  return (
+    <>
+      <Suspense fallback={<SpaLoaderScreen label="Loading page…" />}>
+        <Page payload={payload} />
+      </Suspense>
+      {transitioning && <SpaLoaderScreen label="Loading page…" overlay />}
+    </>
+  );
 }
 
 class AppErrorBoundary extends React.Component<
@@ -90,6 +111,21 @@ class AppErrorBoundary extends React.Component<
   }
 }
 
+function StudioRouteGate() {
+  const { pageReady, transitioning } = useSpa();
+  if (!pageReady) {
+    return <SpaLoaderScreen label="Opening Teaching Studio…" />;
+  }
+  return (
+    <>
+      <Suspense fallback={<SpaLoaderScreen label="Opening Teaching Studio…" />}>
+        <StudioAppLazy />
+      </Suspense>
+      {transitioning && <SpaLoaderScreen label="Opening Teaching Studio…" overlay />}
+    </>
+  );
+}
+
 export default function App() {
   return (
     <AppErrorBoundary>
@@ -97,14 +133,7 @@ export default function App() {
         <ThemeProvider>
           <SpaProvider>
             <Routes>
-              <Route
-                path="/teacher/studio/*"
-                element={
-                  <Suspense fallback={<SpaLoaderScreen label="Opening Teaching Studio…" />}>
-                    <StudioApp />
-                  </Suspense>
-                }
-              />
+              <Route path="/teacher/studio/*" element={<StudioRouteGate />} />
               <Route path="*" element={<SpaPageRenderer />} />
             </Routes>
             <KyroMount />

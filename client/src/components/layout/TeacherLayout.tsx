@@ -19,7 +19,7 @@ export function TeacherLayout({
   title,
   active,
   teacher = {},
-  assetV = "3.20.1",
+  assetV = "3.21.0",
   children,
   headerRight,
 }: TeacherLayoutProps) {

@@ -16,7 +16,7 @@ export function openKyro(tab: "Chat" | "Today" | "Plans" | "Pages" = "Chat"): bo
 }
 
 export function KyroMount() {
-  const { payload, error, navigateTo } = useSpa();
+  const { payload, pageReady, error, navigateTo } = useSpa();
   const { pathname } = useLocation();
   const [studioTeacherId, setStudioTeacherId] = useState<string>("");
 
@@ -46,7 +46,7 @@ export function KyroMount() {
     return () => window.removeEventListener("kyro-account", onAccount);
   }, []);
 
-  if (!payload || error || EXCLUDED_TEMPLATES.test(payload.template) || EXCLUDED_PATHS.test(pathname)) {
+  if (!pageReady || !payload || error || EXCLUDED_TEMPLATES.test(payload.template) || EXCLUDED_PATHS.test(pathname)) {
     return null;
   }
 

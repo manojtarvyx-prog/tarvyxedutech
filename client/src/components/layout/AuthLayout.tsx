@@ -25,7 +25,7 @@ interface AuthLayoutProps {
 export function AuthLayout({
   title,
   mascotKind = "student",
-  assetV = "3.20.1",
+  assetV = "3.21.0",
   pitch,
   points,
   children,

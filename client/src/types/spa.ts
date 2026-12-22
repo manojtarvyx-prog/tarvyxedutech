@@ -17,7 +17,7 @@ export interface SpaPayload<T = Record<string, any>> {
 }
 
 export const DEFAULT_GLOBALS: SpaGlobals = {
-  asset_v: "3.20.1",
+  asset_v: "3.21.0",
   school_tz: "Asia/Kolkata",
   school_tz_short: "IST",
   ai_tutor_on: false,

@@ -25,6 +25,7 @@ function ParentNotifications() {
   const button = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
+    if (!open) return;
     const controller = new AbortController();
     setFailed(false);
     fetch(apiUrl("/parent/api/notices"), { credentials: "include", signal: controller.signal })
@@ -36,7 +37,7 @@ function ParentNotifications() {
       })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [refresh]);
+  }, [open, refresh]);
 
   useEffect(() => {
     if (!open) return;
@@ -80,7 +81,7 @@ export function ParentLayout({
   title,
   page,
   context,
-  assetV = "3.20.1",
+  assetV = "3.21.0",
   children,
 }: ParentLayoutProps) {
   const { toggleTheme, mobileNavOpen, setMobileNavOpen, toggleSidebarMini, sidebarMini } = useTheme();

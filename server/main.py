@@ -21,6 +21,7 @@ from fastapi import FastAPI, Request, Form, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
+from starlette.middleware.gzip import GZipMiddleware
 from fastapi.templating import Jinja2Templates
 from datetime import date, datetime, timedelta, timezone
 from database import (get_db, init_db, apply_initial_admin_password, seed_demo_data, hash_password, verify_password, log_activity,
@@ -6035,6 +6036,25 @@ kyro.register(app, get_db, {"student": get_student, "teacher": get_teacher,
                             "parent": get_parent, "admin": get_admin},
               student_week, teacher_timetable, is_master_admin)
 
+class _SelectiveGZipMiddleware:
+    """Gzip JSON/HTML/CSS/JS responses >= 500 bytes while bypassing live streams & binary media."""
+    _SKIP_PREFIXES = ("/static/img/", "/static/audio/", "/static/videos/", "/static/models/", "/static/uploads/")
+
+    def __init__(self, app, minimum_size: int = 500):
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=minimum_size)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        path = scope.get("path", "")
+        if path.endswith("/ask-stream") or path.startswith(self._SKIP_PREFIXES):
+            return await self.app(scope, receive, send)
+        return await self.gzip(scope, receive, send)
+
+
+# Compress SPA JSON, HTML, CSS and JS (70-85% smaller over the wire).
+app.add_middleware(_SelectiveGZipMiddleware, minimum_size=500)
 app.add_middleware(SecurityMiddleware, upload_access=upload_access)
 # Outermost: send each request to its portal address (student./teacher./parent./admin.)
 # when PORTAL_BASE_DOMAIN is set; does nothing otherwise.

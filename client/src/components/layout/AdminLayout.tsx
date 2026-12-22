@@ -17,7 +17,7 @@ export function AdminLayout({
   title,
   page,
   context,
-  assetV = "3.20.1",
+  assetV = "3.21.0",
   children,
 }: AdminLayoutProps) {
   const { toggleTheme, mobileNavOpen, setMobileNavOpen, toggleSidebarMini, sidebarMini } = useTheme();
