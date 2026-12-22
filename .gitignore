@@ -1,0 +1,44 @@
+# Dependencies
+node_modules/
+client/node_modules/
+.venv/
+.venv*/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+
+# Build output
+client/dist/
+
+# Secrets & environment
+.env
+.env.*
+!.env.example
+
+# Local databases, backups & personal exports
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+backups/
+server/backups/
+tarvyx-backup-*.zip
+tarvyx-backup-*/
+RESTORE.txt
+uploads_backup_*/
+client/static/uploads/
+client/static/audio/intro_cache/
+new_accounts_*.csv
+passwords.txt
+students_export_*.csv
+/MIGRATE-OLD-DATA/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+
+.vercel/

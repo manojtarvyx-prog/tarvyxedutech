@@ -1,0 +1,449 @@
+"""PostgreSQL (Neon) backend for TarvyX.
+
+The app's queries are written for SQLite. Rather than fork every query, this module
+wraps a psycopg connection so it behaves like sqlite3:
+
+  * `?` placeholders, `INSERT OR IGNORE`, `IS ?`, `GROUP_CONCAT`, `LIKE` (case-insensitive),
+    `PRAGMA table_info`, `sqlite_master` and `cursor.lastrowid` keep working;
+  * SQLite's date helpers (`date('now')`, `datetime('now','+2 days')`, `strftime`) are
+    provided as small SQL functions created on first connect (sl_date, sl_datetime, …);
+  * CREATE TABLE / ALTER TABLE types are mapped (INTEGER → BIGINT, AUTOINCREMENT → identity,
+    BLOB → BYTEA, REAL → DOUBLE PRECISION); foreign-key clauses are dropped, matching
+    SQLite's default of not enforcing them;
+  * rows are sqlite3.Row-like (row["col"], row[0], dict(row)); NUMERIC results come back
+    as int/float like SQLite;
+  * errors are re-raised as sqlite3.IntegrityError / OperationalError so existing
+    `except` blocks keep working.
+
+Each statement runs in autocommit mode, so one failed statement never poisons the next.
+"""
+import decimal
+import re
+import sqlite3
+import threading
+
+import psycopg
+
+# ── SQL helpers installed in the database ──────────────────────────────────
+HELPERS = r"""
+CREATE OR REPLACE FUNCTION sl_ts(t text, m text DEFAULT NULL) RETURNS timestamp
+LANGUAGE plpgsql STABLE AS $$
+DECLARE ts timestamp;
+BEGIN
+  IF t IS NULL OR t = '' THEN RETURN NULL; END IF;
+  IF lower(t) = 'now' THEN ts := localtimestamp;          -- the school's clock (SET TIME ZONE per connection)
+  ELSE BEGIN ts := t::timestamp; EXCEPTION WHEN others THEN RETURN NULL; END;
+  END IF;
+  IF m IS NOT NULL AND m <> '' THEN
+    IF lower(m) = 'start of month' THEN ts := date_trunc('month', ts);
+    ELSIF lower(m) = 'start of year' THEN ts := date_trunc('year', ts);
+    ELSIF lower(m) = 'start of day' THEN ts := date_trunc('day', ts);
+    ELSIF lower(m) NOT IN ('localtime', 'utc') THEN ts := ts + m::interval;
+    END IF;
+  END IF;
+  RETURN ts;
+END $$;
+CREATE OR REPLACE FUNCTION sl_datetime(t text DEFAULT 'now', m text DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT to_char(sl_ts(t, m), 'YYYY-MM-DD HH24:MI:SS') $$;
+CREATE OR REPLACE FUNCTION sl_date(t text DEFAULT 'now', m text DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE AS $$ SELECT to_char(sl_ts(t, m), 'YYYY-MM-DD') $$;
+CREATE OR REPLACE FUNCTION sl_strftime(f text, t text DEFAULT 'now', m text DEFAULT NULL) RETURNS text
+LANGUAGE sql STABLE AS $$
+  SELECT to_char(sl_ts(t, m), replace(replace(replace(replace(replace(replace(replace(replace(
+    f, '%Y', 'YYYY'), '%m', 'MM'), '%d', 'DD'), '%H', 'HH24'), '%M', 'MI'), '%S', 'SS'), '%j', 'DDD'), '%w', 'D'))
+$$;
+CREATE OR REPLACE FUNCTION round(double precision, integer) RETURNS double precision
+LANGUAGE sql IMMUTABLE AS $$ SELECT round($1::numeric, $2)::double precision $$;
+"""
+
+_helpers_ready = set()
+HELPERS_MARKER = "sl_helpers_v2"   # bump when HELPERS change, so live databases get the new version
+
+
+def _use_school_clock(raw):
+    """Run this connection on the school's clock: date('now'), CURRENT_TIMESTAMP etc."""
+    import storage
+    try:
+        from psycopg import sql
+        raw.execute(sql.SQL("SET TIME ZONE {}").format(sql.Literal(storage.SCHOOL_TZ)))
+    except Exception:
+        pass
+_lock = threading.Lock()
+_id_tables = {}          # dsn -> set of tables with an `id` column
+
+
+# ── SQL translation ────────────────────────────────────────────────────────
+def _split_literals(sql):
+    """Yield (is_literal, text) chunks so rewrites never touch quoted strings."""
+    out, i, n, start = [], 0, len(sql), 0
+    while i < n:
+        c = sql[i]
+        if c in ("'", '"'):
+            if i > start:
+                out.append((False, sql[start:i]))
+            j = i + 1
+            while j < n:
+                if sql[j] == c:
+                    if j + 1 < n and sql[j + 1] == c:
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append((True, sql[i:j + 1]))
+            i = start = j + 1
+            continue
+        i += 1
+    if start < n:
+        out.append((False, sql[start:]))
+    return out
+
+
+_CODE_RULES = [
+    (re.compile(r"\bINSERT\s+OR\s+IGNORE\s+INTO\b", re.I), "INSERT INTO"),
+    (re.compile(r"\bIS\s+\?", re.I), "IS NOT DISTINCT FROM ?"),
+    (re.compile(r"\bGROUP_CONCAT\s*\(", re.I), "string_agg("),
+    (re.compile(r"\bIFNULL\s*\(", re.I), "COALESCE("),
+    (re.compile(r"\bNOT\s+LIKE\b", re.I), "NOT ILIKE"),
+    (re.compile(r"(?<!NOT )\bLIKE\b", re.I), "ILIKE"),
+    (re.compile(r"(?<![\w.])datetime\s*\(", re.I), "sl_datetime("),
+    (re.compile(r"(?<![\w.])date\s*\(", re.I), "sl_date("),
+    (re.compile(r"(?<![\w.])strftime\s*\(", re.I), "sl_strftime("),
+    (re.compile(r"\bCURRENT_TIMESTAMP\b", re.I), "sl_datetime('now')"),
+]
+_DDL_RULES = [
+    (re.compile(r"\bINTEGER\s+PRIMARY\s+KEY(\s+AUTOINCREMENT)?\b", re.I),
+     "BIGINT GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY"),
+    (re.compile(r"\bINTEGER\b", re.I), "BIGINT"),
+    (re.compile(r"\bREAL\b", re.I), "DOUBLE PRECISION"),
+    (re.compile(r"\bBLOB\b", re.I), "BYTEA"),
+    (re.compile(r"\bDATETIME\b", re.I), "TEXT"),
+    (re.compile(r",\s*FOREIGN\s+KEY\s*\([^)]*\)\s*REFERENCES\s+\w+\s*(\([^)]*\))?(\s+ON\s+(DELETE|UPDATE)\s+(CASCADE|SET NULL|RESTRICT|NO ACTION))*", re.I), ""),
+    (re.compile(r"\bREFERENCES\s+\w+\s*(\([^)]*\))?(\s+ON\s+(DELETE|UPDATE)\s+(CASCADE|SET NULL|RESTRICT|NO ACTION))*", re.I), ""),
+]
+
+_PRAGMA_TI = re.compile(r"^\s*PRAGMA\s+table_info\(\s*[\"']?(\w+)[\"']?\s*\)\s*;?\s*$", re.I)
+_MASTER = re.compile(r"\bFROM\s+sqlite_master\b", re.I)
+_INSERT_TABLE = re.compile(r"^\s*INSERT\s+(?:OR\s+\w+\s+)?INTO\s+[\"']?(\w+)", re.I)
+_IS_DDL = re.compile(r"^\s*(CREATE\s+TABLE|ALTER\s+TABLE)", re.I)
+
+_cache = {}
+
+
+def translate(sql):
+    """SQLite SQL → (PostgreSQL SQL, insert_table_or_None, ignore_conflicts)."""
+    hit = _cache.get(sql)
+    if hit:
+        return hit
+    ignore = bool(re.search(r"\bINSERT\s+OR\s+IGNORE\b", sql, re.I))
+    m = _INSERT_TABLE.match(sql)
+    table = m.group(1).lower() if m else None
+    ddl = bool(_IS_DDL.match(sql))
+    parts = []
+    for is_lit, text in _split_literals(sql):
+        if is_lit:
+            if text[0] == '"' and not ddl:
+                text = text  # identifiers stay quoted
+            parts.append(text.replace("%", "%%"))
+            continue
+        for rx, rep in _CODE_RULES:
+            text = rx.sub(rep, text)
+        if ddl:
+            for rx, rep in _DDL_RULES:
+                text = rx.sub(rep, text)
+        parts.append(text.replace("%", "%%").replace("?", "%s"))
+    out = "".join(parts).rstrip().rstrip(";")
+    if ignore and not re.search(r"\bON\s+CONFLICT\b", out, re.I):
+        out += " ON CONFLICT DO NOTHING"
+    res = (out, table, ignore)
+    if len(_cache) < 4000:
+        _cache[sql] = res
+    return res
+
+
+def _param(v):
+    """Send every value untyped (as text) so PostgreSQL infers it from the column — this
+    mirrors SQLite's loose typing (e.g. '5' compared with an integer column)."""
+    if v is None or isinstance(v, (bytes, bytearray, memoryview)):
+        return v
+    if isinstance(v, bool):
+        return "1" if v else "0"
+    if isinstance(v, (int, float, decimal.Decimal)):
+        return repr(v) if isinstance(v, float) else str(v)
+    return str(v)
+
+
+def _value(v):
+    if isinstance(v, decimal.Decimal):
+        return int(v) if v == v.to_integral_value() else float(v)
+    if isinstance(v, memoryview):
+        return bytes(v)
+    return v
+
+
+# ── sqlite3-shaped objects ─────────────────────────────────────────────────
+class Row:
+    __slots__ = ("_values", "_index")
+
+    def __init__(self, values, index):
+        self._values = tuple(_value(v) for v in values)
+        self._index = index
+
+    def keys(self):
+        return list(self._index)
+
+    def __getitem__(self, key):
+        if isinstance(key, (int, slice)):
+            return self._values[key]
+        i = self._index.get(key)
+        if i is None and isinstance(key, str):
+            i = self._index.get(key.lower())
+        if i is None:
+            raise IndexError(f"No item with that key: {key}")
+        return self._values[i]
+
+    def __iter__(self):
+        return iter(self._values)
+
+    def __len__(self):
+        return len(self._values)
+
+    def __eq__(self, other):
+        return isinstance(other, Row) and self._values == other._values
+
+    def __hash__(self):
+        return hash(self._values)
+
+    def __repr__(self):
+        return f"<Row {dict(zip(self._index, self._values))}>"
+
+
+class _Static:
+    """A finished result (used for emulated PRAGMAs)."""
+    def __init__(self, cols, rows):
+        self.description = [(c,) for c in cols]
+        self._rows = list(rows)
+        self.rowcount = len(self._rows)
+
+    def fetchone(self):
+        return self._rows.pop(0) if self._rows else None
+
+    def fetchall(self):
+        rows, self._rows = self._rows, []
+        return rows
+
+    def fetchmany(self, size=None):
+        size = size or 1
+        rows, self._rows = self._rows[:size], self._rows[size:]
+        return rows
+
+    def close(self):
+        pass
+
+
+def _map_error(e):
+    if isinstance(e, psycopg.errors.IntegrityError):
+        return sqlite3.IntegrityError(str(e).splitlines()[0])
+    return sqlite3.OperationalError(str(e).splitlines()[0])
+
+
+class Cursor:
+    def __init__(self, conn):
+        self._conn = conn
+        self._cur = None
+        self._index = None
+        self.lastrowid = None
+        self.rowcount = -1
+
+    @property
+    def description(self):
+        return self._cur.description if self._cur is not None else None
+
+    def _make(self, values):
+        if values is None:
+            return None
+        if self._index is None:
+            idx = {}
+            for i, d in enumerate(self._cur.description or ()):
+                name = d[0]
+                idx.setdefault(name, i)
+            self._index = idx
+        return Row(values, self._index)
+
+    def execute(self, sql, params=()):
+        self._index = None
+        self.lastrowid = None
+        pg = self._conn
+        m = _PRAGMA_TI.match(sql)
+        if m:
+            raw = pg.run(
+                "SELECT ordinal_position-1, column_name, data_type, (is_nullable='NO')::int, column_default, "
+                "CASE WHEN column_name='id' THEN 1 ELSE 0 END FROM information_schema.columns "
+                "WHERE table_schema=current_schema() AND table_name=%s ORDER BY ordinal_position",
+                (m.group(1).lower(),)).fetchall()
+            self._cur = _Static(["cid", "name", "type", "notnull", "dflt_value", "pk"], raw)
+            return self
+        if re.match(r"^\s*PRAGMA\b", sql, re.I):
+            self._cur = _Static(["result"], [("ok",)] if "check" in sql.lower() and "foreign" not in sql.lower() else [])
+            return self
+        if _MASTER.search(sql):
+            sql = ("SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema() "
+                   "AND table_type='BASE TABLE' ORDER BY table_name")
+        q, table, _ = translate(sql)
+        returning = bool(table) and table in pg.id_tables() and not re.search(r"\bRETURNING\b", q, re.I)
+        if returning:
+            q += " RETURNING id"
+        args = tuple(_param(p) for p in (params or ()))
+        try:
+            self._cur = pg.run(q, args)
+        except psycopg.errors.InvalidTextRepresentation as e:
+            # SQLite happily stores '' in an INTEGER column; PostgreSQL wants NULL.
+            if "" in args:
+                try:
+                    self._cur = pg.run(q, tuple(None if a == "" else a for a in args))
+                except psycopg.Error as e2:
+                    raise _map_error(e2) from e2
+            else:
+                raise _map_error(e) from e
+        except psycopg.Error as e:
+            raise _map_error(e) from e
+        self.rowcount = self._cur.rowcount
+        if returning:
+            r = self._cur.fetchone()
+            self.lastrowid = r[0] if r else None
+            self._cur = _Static(["id"], [])
+        if _IS_DDL.match(sql) or re.match(r"^\s*(DROP|CREATE)\s", sql, re.I):
+            pg.forget_tables()
+        return self
+
+    def fetchone(self):
+        if self._cur is None or self._cur.description is None:
+            return None
+        return self._make(self._cur.fetchone())
+
+    def fetchall(self):
+        if self._cur is None or self._cur.description is None:
+            return []
+        return [self._make(r) for r in self._cur.fetchall()]
+
+    def fetchmany(self, size=None):
+        if self._cur is None or self._cur.description is None:
+            return []
+        rows = self._cur.fetchmany(size) if size else self._cur.fetchmany()
+        return [self._make(r) for r in rows]
+
+    def __iter__(self):
+        return iter(self.fetchall())
+
+    def close(self):
+        pass
+
+
+_local = threading.local()
+
+
+def _raw_connection(dsn):
+    """One live connection per worker thread, reused across requests (opening a TLS
+    connection to Neon for every query would be slow)."""
+    raw = getattr(_local, "raw", None)
+    if raw is not None and not raw.closed and not raw.broken and getattr(_local, "dsn", None) == dsn:
+        return raw
+    raw = psycopg.connect(dsn, autocommit=True, prepare_threshold=None, connect_timeout=15)
+    _use_school_clock(raw)
+    with _lock:
+        if dsn not in _helpers_ready:
+            # (re)install the date helpers when missing or from an older version
+            if raw.execute(f"SELECT to_regprocedure('{HELPERS_MARKER}()')").fetchone()[0] is None:
+                try:
+                    raw.execute(HELPERS)
+                    raw.execute(f"CREATE OR REPLACE FUNCTION {HELPERS_MARKER}() RETURNS int LANGUAGE sql IMMUTABLE AS 'SELECT 1'")
+                except psycopg.Error:      # another instance created them at the same moment
+                    pass
+            _helpers_ready.add(dsn)
+    _local.raw, _local.dsn = raw, dsn
+    return raw
+
+
+class Connection:
+    def __init__(self, dsn):
+        self.dsn = dsn
+        self.raw = _raw_connection(dsn)
+        self.row_factory = None
+
+    def run(self, q, args=()):
+        try:
+            return self.raw.execute(q, args)
+        except psycopg.OperationalError:
+            if not (self.raw.closed or self.raw.broken):
+                raise
+            self.raw = _raw_connection(self.dsn)      # idle connection was dropped: reconnect once
+            return self.raw.execute(q, args)
+
+    def id_tables(self):
+        t = _id_tables.get(self.dsn)
+        if t is None:
+            t = {r[0] for r in self.run(
+                "SELECT table_name FROM information_schema.columns WHERE table_schema=current_schema() "
+                "AND column_name='id' AND is_identity='YES'").fetchall()}
+            _id_tables[self.dsn] = t
+        return t
+
+    def forget_tables(self):
+        _id_tables.pop(self.dsn, None)
+
+    def cursor(self):
+        return Cursor(self)
+
+    def execute(self, sql, params=()):
+        return Cursor(self).execute(sql, params)
+
+    def executemany(self, sql, seq):
+        cur = Cursor(self)
+        for p in seq:
+            cur.execute(sql, p)
+        return cur
+
+    def executescript(self, script):
+        for stmt in script.split(";"):
+            if stmt.strip():
+                self.execute(stmt)
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass                       # the thread's connection stays open for the next request
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        pass
+
+
+def fix_sequences(conn):
+    """After copying rows with explicit ids, move each identity counter past the max id."""
+    for t in sorted(conn.id_tables()):
+        conn.raw.execute(
+            f"SELECT setval(pg_get_serial_sequence('{t}', 'id'), GREATEST((SELECT COALESCE(MAX(id), 0) FROM {t}), 1), "
+            f"(SELECT COUNT(*) > 0 FROM {t}))")
+
+
+def ensure_database(dsn):
+    """Create the database named in `dsn` if it doesn't exist yet (handy for a fresh local
+    PostgreSQL install). Returns True if it was created."""
+    from psycopg import conninfo, sql
+    try:
+        psycopg.connect(dsn, connect_timeout=10).close()
+        return False
+    except psycopg.OperationalError as e:
+        if "does not exist" not in str(e):
+            raise
+    params = conninfo.conninfo_to_dict(dsn)
+    name = params.get("dbname") or "tarvyx"
+    params["dbname"] = "postgres"
+    with psycopg.connect(conninfo.make_conninfo(**params), autocommit=True, connect_timeout=10) as c:
+        c.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+    return True

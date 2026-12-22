@@ -1,0 +1,16 @@
+/* Timetable live-status colours — driven by static/js/tt-status.js */
+.tt-slot { transition: background .2s, border-color .2s; }
+.tt-slot.st-running  { background: rgba(34,197,94,.18) !important;  border: 1px solid #22c55e !important; box-shadow: 0 0 0 1px rgba(34,197,94,.3); }
+.tt-slot.st-upcoming { background: rgba(234,179,8,.15) !important;  border: 1px solid #eab308 !important; }
+.tt-slot.st-ended    { background: rgba(239,68,68,.13) !important;  border: 1px solid #ef4444 !important; }
+.tt-slot.st-locked   { background: rgba(148,163,184,.10) !important; border: 1px dashed rgba(148,163,184,.55) !important; opacity: .75; cursor: not-allowed; }
+.st-locked .st-label { background: #94a3b8; color: #111; }
+.tt-none { background: rgba(148,163,184,.10) !important; border: 1px dashed rgba(148,163,184,.45) !important;
+           color: #94a3b8; cursor: not-allowed; opacity: .7; }
+.st-label { display: inline-block; margin-top: 3px; font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 10px; }
+.st-running .st-label  { background: #22c55e; color: #fff; }
+.st-upcoming .st-label { background: #eab308; color: #111; }
+.st-ended .st-label    { background: #ef4444; color: #fff; }
+.tt-join-locked { opacity: .45; cursor: not-allowed !important; filter: grayscale(.6); }
+.tt-legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--gray3, #94a3b8); }
+.tt-legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }

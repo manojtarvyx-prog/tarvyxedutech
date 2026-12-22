@@ -1,0 +1,35 @@
+# Never upload local data, secrets or backups to Vercel
+/Fox_Character.glb
+*.db
+*.db-wal
+*.db-shm
+.env
+.env.*
+!.env.example
+tarvyx-backup-*.zip
+tarvyx-backup-*/
+RESTORE.txt
+*.sqlite
+*.sqlite3
+.pytest_cache/
+.git/
+.venv/
+.venv*/
+venv/
+__pycache__/
+backups/
+server/backups/
+uploads_backup_*/
+client/static/uploads/
+client/static/audio/intro_cache/
+
+# account lists with temporary passwords / exports - never commit or deploy
+new_accounts_*.csv
+passwords.txt
+students_export_*.csv
+
+# Videos not used by any page (kept in the project, not uploaded to the live site)
+/client/static/videos/unused/
+
+# Your old site's data for moving it across (personal data: never upload or push)
+/MIGRATE-OLD-DATA/

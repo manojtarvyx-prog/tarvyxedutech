@@ -1,0 +1,42 @@
+/* Kyro 3D Hero Stage — Dark Blue & Flame Orange Pedestal (ported from reference portal.css) */
+.hero-banner kyro-hero {
+  position: relative; display: block; flex: 0 1 42%; max-width: 255px;
+  aspect-ratio: 122 / 132; margin: -18px auto; isolation: isolate;
+  --kyro-light: #fb923c;
+  animation: kyroFloat 4.6s ease-in-out infinite;
+  z-index: 1;
+}
+@keyframes kyroFloat {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-5px); }
+}
+.hero-banner kyro-hero[hidden] { display: none; }
+kyro-hero button {
+  display: block; position: absolute; inset: 0; width: 100%; height: 100%;
+  cursor: pointer; background: transparent; border: 0; padding: 0; border-radius: 42%;
+}
+kyro-hero button:focus-visible { outline: 2px solid var(--kyro-light); }
+kyro-hero canvas { position: relative; display: block; width: 100%; height: 100%; filter: drop-shadow(0 10px 16px rgba(5, 8, 17, 0.55)); }
+kyro-hero::before, kyro-hero::after {
+  content: ""; position: absolute; z-index: -1; pointer-events: none; border-radius: 50%;
+}
+kyro-hero::before {
+  inset: 1% -9%;
+  background: radial-gradient(ellipse, rgba(249, 115, 22, 0.24) 8%, rgba(22, 48, 99, 0.36) 48%, transparent 72%);
+}
+kyro-hero::after {
+  inset: auto 14% 2%; height: 10%;
+  border: 1px solid var(--kyro-light);
+  background: radial-gradient(ellipse, rgba(9, 19, 38, 0.8) 26%, rgba(22, 48, 99, 0.65) 60%, rgba(249, 115, 22, 0.45) 72%, transparent 76%);
+  box-shadow: 0 0 14px rgba(249, 115, 22, 0.5), 0 0 32px rgba(22, 48, 99, 0.65);
+  transition: box-shadow .35s ease;
+}
+kyro-hero[data-mode="speak"]::after { box-shadow: 0 0 20px #fb923c, 0 0 40px rgba(249, 115, 22, 0.65); }
+kyro-hero[data-mode="listen"] { --kyro-light: #60a5fa; }
+
+@media (max-width: 560px) {
+  .hero-banner:has(kyro-hero) { flex-direction: column; gap: 8px; }
+  .hero-banner kyro-hero { order: -1; width: 148px; flex: none; margin: -14px auto 0; }
+  .hero-banner:has(kyro-hero) .hero-copy { max-width: 100%; width: 100%; text-align: center; }
+  .hero-banner:has(kyro-hero) .hero-title { font-size: clamp(1.4rem, 6.6vw, 1.85rem); }
+}

@@ -1,0 +1,15 @@
+fastapi>=0.110,<0.116
+starlette>=0.37,<0.38
+uvicorn[standard]
+jinja2
+python-multipart
+httpx
+edge-tts
+langgraph>=1,<2
+langchain-groq>=1,<2
+# Cloud (Vercel): Neon PostgreSQL driver + Vercel Blob for uploaded files.
+# Not used when you run locally with the tarvyx.db file, but harmless to install.
+psycopg[binary]>=3.2
+vercel-blob>=0.5
+# Automatic backups to AWS S3 + Athena (only used when BACKUP_S3_BUCKET is set)
+boto3>=1.34

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="door" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b66cff"/>
+      <stop offset="0.55" stop-color="#8b5cf6"/>
+      <stop offset="1" stop-color="#ff9b35"/>
+    </linearGradient>
+    <linearGradient id="arrow" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffb347"/>
+      <stop offset="1" stop-color="#ff7043"/>
+    </linearGradient>
+    <filter id="glow" x="-35%" y="-35%" width="170%" height="170%">
+      <feGaussianBlur stdDeviation="2.2" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <g filter="url(#glow)" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M11 53V12a4 4 0 0 1 4-4h22a4 4 0 0 1 4 4v9h-7v-6H18v34h16v-6h7v10a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" fill="url(#door)" stroke="#d7b4ff" stroke-width="2"/>
+    <circle cx="29" cy="33" r="2" fill="#ffe49a"/>
+    <path d="M30 33h26m-9-9 10 9-10 9" fill="none" stroke="url(#arrow)" stroke-width="6"/>
+  </g>
+</svg>

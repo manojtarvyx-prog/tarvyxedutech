@@ -1,0 +1,36 @@
+/* Studio navigation inside the fixed-position teacher page shell. */
+.teacher-shell .sidebar { padding: 16px 12px; font-size: 14px; line-height: 1.5; }
+.teacher-shell .sidebar .tx-brand { --tx-h: 26px; }
+.teacher-shell .tx-brand.is-compact .tx-unit:last-child { display: none; }
+.teacher-shell .sb-scrim { position: fixed; inset: 0; background: rgba(15,11,31,.5); z-index: 250; }
+.teacher-shell .brand { display: flex; align-items: center; padding: 2px 4px 8px; }
+.teacher-shell .sidebar-close { display: none; margin-left: auto; }
+.teacher-shell .studio-tag { margin: 0 6px 14px; }
+.teacher-shell .studio-tag span {
+  display: inline-flex; padding: 3px 10px; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: .06em; border-radius: 999px;
+  background: rgba(124,58,237,.12); color: var(--purple);
+}
+.teacher-shell .nav { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 18px; }
+.teacher-shell .nav-section { display: flex; flex-direction: column; gap: 2px; }
+.teacher-shell .nav-title {
+  margin: 0 0 6px 12px; font-size: 11px; text-transform: uppercase;
+  letter-spacing: .08em; color: var(--nav-label); font-weight: 600;
+}
+.teacher-shell .nav-link {
+  display: flex; align-items: center; gap: 12px; padding: 9px 12px;
+  border-radius: 10px; border: 0; background: transparent; font: inherit;
+  color: var(--nav-text); font-weight: 500; white-space: nowrap; width: 100%; cursor: pointer;
+}
+.teacher-shell .nav-link:hover { background: var(--nav-hover); color: var(--nav-text-hi); }
+.teacher-shell .nav-link.active { background: var(--grad-brand); color: white; font-weight: 600; box-shadow: 0 6px 16px -8px rgba(124,58,237,.75); }
+.teacher-shell .nav-link .nav-label { all: unset; }
+.teacher-shell .sidebar-foot { padding-top: 12px; border-top: 1px solid var(--nav-border); }
+@media (min-width: 1024px) {
+  .teacher-shell.is-collapsed :is(.nav-title, .nav-label, .studio-tag) { display: none; }
+  .teacher-shell.is-collapsed :is(.nav-link, .brand) { justify-content: center; }
+}
+@media (max-width: 1023px) {
+  .teacher-shell .sidebar-close { display: inline-flex; }
+  .teacher-shell .collapse-btn { display: none; }
+}

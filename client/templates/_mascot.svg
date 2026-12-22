@@ -1,0 +1,50 @@
+<svg id="mascot-svg" viewBox="0 0 200 220" xmlns="http://www.w3.org/2000/svg">
+<g id="mascot-root">
+  <!-- Vector mascot artwork only (raster image removed to avoid baked background) -->
+  <ellipse id="mascot-shadow" cx="100" cy="205" rx="44" ry="8" fill="rgba(0,0,0,0.13)"/>
+  <g id="mascot-tail" style="transform-origin:150px 140px">
+    <path d="M150 140 Q185 120 178 80 Q174 60 155 65 Q168 90 150 115 Z" fill="#E8703A"/>
+  </g>
+  <g id="mascot-leg-back" style="transform-origin:118px 165px">
+    <rect x="108" y="160" width="20" height="36" rx="9" fill="#E8703A"/>
+    <ellipse cx="118" cy="198" rx="12" ry="6" fill="#FBF7EF"/>
+  </g>
+  <g id="mascot-leg-front" style="transform-origin:82px 165px">
+    <rect x="72" y="160" width="20" height="36" rx="9" fill="#FF8A55"/>
+    <ellipse cx="82" cy="198" rx="12" ry="6" fill="#FBF7EF"/>
+  </g>
+  <g id="mascot-body">
+    <ellipse cx="100" cy="135" rx="47" ry="41" fill="#FF8A55"/>
+    <ellipse cx="100" cy="148" rx="29" ry="23" fill="#FBF7EF"/>
+  </g>
+  <g id="mascot-arm-back" style="transform-origin:138px 120px">
+    <rect x="130" y="112" width="16" height="32" rx="8" fill="#E8703A"/>
+    <circle cx="138" cy="146" r="8" fill="#E8703A"/>
+  </g>
+  <g id="mascot-head" style="transform-origin:100px 95px">
+    <path d="M65 60 L80 88 L60 95 Z" fill="#FF8A55"/>
+    <path d="M62 65 L72 84 L64 87 Z" fill="#FFC9A8"/>
+    <path d="M135 60 L120 88 L140 95 Z" fill="#FF8A55"/>
+    <path d="M138 65 L128 84 L136 87 Z" fill="#FFC9A8"/>
+    <ellipse cx="100" cy="92" rx="41" ry="37" fill="#FF8A55"/>
+    <path d="M100 76 Q129 81 127 110 Q123 129 100 131 Q77 129 73 110 Q71 81 100 76 Z" fill="#FBF7EF"/>
+    <g id="mascot-eyes">
+      <ellipse cx="84" cy="92" rx="6" ry="7" fill="#2D3047"/>
+      <ellipse cx="116" cy="92" rx="6" ry="7" fill="#2D3047"/>
+      <circle cx="86" cy="89" r="1.5" fill="white"/>
+      <circle cx="118" cy="89" r="1.5" fill="white"/>
+    </g>
+    <g id="mascot-eyelids" opacity="0">
+      <path d="M76 90 Q84 80 92 90" fill="none" stroke="#FF8A55" stroke-width="9" stroke-linecap="round"/>
+      <path d="M108 90 Q116 80 124 90" fill="none" stroke="#FF8A55" stroke-width="9" stroke-linecap="round"/>
+    </g>
+    <ellipse cx="100" cy="108" rx="5.5" ry="4" fill="#2D3047"/>
+    <path d="M100 112 Q92 119 84 116" fill="none" stroke="#2D3047" stroke-width="2.2" stroke-linecap="round"/>
+    <path d="M100 112 Q108 119 116 116" fill="none" stroke="#2D3047" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+  <g id="mascot-arm-front" style="transform-origin:65px 120px">
+    <rect x="56" y="112" width="16" height="32" rx="8" fill="#FF8A55"/>
+    <circle cx="64" cy="146" r="8" fill="#FF8A55"/>
+  </g>
+</g>
+</svg>

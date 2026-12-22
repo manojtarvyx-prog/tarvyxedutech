@@ -1,0 +1,237 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   TarvyX MASCOT ANIMATIONS & FOX STYLING
+═══════════════════════════════════════════════════════════════════════════ */
+
+.mascot-wrap {
+  position: relative;
+  width: 190px;
+  height: 210px;
+  margin: 0 auto;
+}
+
+#mascot-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   FOX BREATHING & IDLE ANIMATIONS
+───────────────────────────────────────────────────────────────────────────── */
+
+@keyframes foxBreathe {
+  0%, 100% { transform: translateY(0) scaleY(1); }
+  50% { transform: translateY(-3px) scaleY(1.02); }
+}
+
+@keyframes foxBlink {
+  0%, 85%, 100% { opacity: 1; }
+  90%, 95% { opacity: 0.2; }
+}
+
+@keyframes foxWave {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-18deg); }
+  50% { transform: rotate(0deg); }
+  75% { transform: rotate(15deg); }
+}
+
+@keyframes foxTailWag {
+  0%, 100% { transform: rotate(-4deg); }
+  25% { transform: rotate(6deg); }
+  75% { transform: rotate(-6deg); }
+}
+
+@keyframes foxTailSwish {
+  0%, 100% { transform: rotate(0deg); }
+  50% { transform: rotate(8deg); }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   SVG ELEMENT ANIMATIONS
+───────────────────────────────────────────────────────────────────────────── */
+
+.mascot-walking #mascot-leg-front { animation: lf 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-leg-back { animation: lb 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-arm-front { animation: af 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-arm-back { animation: ab 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-body { animation: bb 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-head { animation: hb 0.6s ease-in-out infinite; }
+.mascot-walking #mascot-tail { animation: ts 0.6s ease-in-out infinite; }
+
+@keyframes lf { 0%, 100% { transform: rotate(22deg); } 50% { transform: rotate(-18deg); } }
+@keyframes lb { 0%, 100% { transform: rotate(-18deg); } 50% { transform: rotate(22deg); } }
+@keyframes af { 0%, 100% { transform: rotate(-16deg); } 50% { transform: rotate(18deg); } }
+@keyframes ab { 0%, 100% { transform: rotate(18deg); } 50% { transform: rotate(-16deg); } }
+@keyframes bb { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@keyframes hb { 0%, 100% { transform: translateY(0) rotate(-1deg); } 50% { transform: translateY(-2px) rotate(1deg); } }
+@keyframes ts { 0%, 100% { transform: rotate(-4deg); } 50% { transform: rotate(6deg); } }
+
+/* PACING ANIMATION */
+.mascot-pacing #mascot-root { animation: pace 5s ease-in-out infinite; }
+@keyframes pace {
+  0% { transform: translateX(-44px) scaleX(1); }
+  45% { transform: translateX(44px) scaleX(1); }
+  50% { transform: translateX(44px) scaleX(-1); }
+  95% { transform: translateX(-44px) scaleX(-1); }
+  100% { transform: translateX(-44px) scaleX(1); }
+}
+
+/* GREETING ANIMATION */
+.mascot-greeting #mascot-head { animation: lean 1.6s ease-in-out infinite; }
+@keyframes lean {
+  0%, 100% { transform: translateY(0) rotate(0); }
+  50% { transform: translateY(-3px) rotate(-3deg); }
+}
+
+.mascot-greeting #mascot-arm-front { animation: wv 1.2s ease-in-out infinite; transform-origin: 65px 120px; }
+@keyframes wv {
+  0%, 100% { transform: rotate(-10deg); }
+  50% { transform: rotate(14deg); }
+}
+
+/* PEEKING ANIMATION */
+.mascot-peeking #mascot-arm-front { animation: ce 0.4s ease-out forwards; transform-origin: 65px 120px; }
+@keyframes ce { to { transform: rotate(-86deg) translate(2px, -4px); } }
+
+.mascot-peeking #mascot-arm-back { animation: ceb 0.4s ease-out forwards; transform-origin: 138px 120px; }
+@keyframes ceb { to { transform: rotate(78deg) translate(-2px, -4px); } }
+
+.mascot-peeking #mascot-eyelids { animation: fl 0.3s ease-out 0.15s forwards; }
+@keyframes fl { to { opacity: 1; } }
+
+.mascot-peeking #mascot-head { animation: shy 1.8s ease-in-out infinite; }
+@keyframes shy {
+  0%, 100% { transform: rotate(-4deg); }
+  50% { transform: rotate(4deg); }
+}
+
+/* CELEBRATE ANIMATION */
+.mascot-celebrate #mascot-root { animation: cel 0.8s ease-in-out; }
+@keyframes cel {
+  0%, 100% { transform: translateY(0) scale(1); }
+  30% { transform: translateY(-22px) scale(1.05); }
+  55% { transform: translateY(0) scale(0.97); }
+  75% { transform: translateY(-8px) scale(1.02); }
+}
+
+/* NAMASTE ANIMATION */
+.mascot-namaste #mascot-arm-front { animation: naf 0.5s ease-out forwards; transform-origin: 65px 120px; }
+@keyframes naf { to { transform: rotate(-58deg) translate(10px, 2px); } }
+
+.mascot-namaste #mascot-arm-back { animation: nab 0.5s ease-out forwards; transform-origin: 138px 120px; }
+@keyframes nab { to { transform: rotate(52deg) translate(-10px, 2px); } }
+
+.mascot-namaste #mascot-head { animation: bow 2s ease-in-out infinite; }
+@keyframes bow {
+  0%, 100% { transform: rotate(0) translateY(0); }
+  40%, 60% { transform: rotate(6deg) translateY(4px); }
+}
+
+/* JOIN CELEBRATE ANIMATION */
+.mascot-joincelebrate #mascot-root { animation: jc 1s ease-in-out; }
+@keyframes jc {
+  0% { transform: translateY(0) scale(1); }
+  25% { transform: translateY(-28px) scale(1.08) rotate(-4deg); }
+  50% { transform: translateY(0) scale(0.95) rotate(3deg); }
+  70% { transform: translateY(-12px) scale(1.04) rotate(-2deg); }
+  100% { transform: translateY(0) scale(1); }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   SPEECH BUBBLE
+───────────────────────────────────────────────────────────────────────────── */
+
+.m-bubble {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px) scale(0.8);
+  background: #fff;
+  border-radius: 14px;
+  padding: 9px 16px;
+  font-family: 'Baloo 2', cursive;
+  font-weight: 700;
+  font-size: 0.9rem;
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  white-space: nowrap;
+  opacity: 0;
+  z-index: 5;
+  pointer-events: none;
+}
+
+.m-bubble::after {
+  content: '';
+  position: absolute;
+  bottom: -6px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 0;
+  height: 0;
+  border-left: 7px solid transparent;
+  border-right: 7px solid transparent;
+  border-top: 7px solid #fff;
+}
+
+.m-bubble.show { animation: bpop 0.5s ease-out forwards; }
+@keyframes bpop {
+  0% { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(0.7); }
+  60% { opacity: 1; transform: translateX(-50%) translateY(-20px) scale(1.05); }
+  100% { opacity: 1; transform: translateX(-50%) translateY(-17px) scale(1); }
+}
+
+.m-bubble.big { font-size: 1.1rem; padding: 12px 22px; }
+
+/* ─────────────────────────────────────────────────────────────────────────
+   CONFETTI & EFFECTS
+───────────────────────────────────────────────────────────────────────────── */
+
+.cf-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.cf-burst span {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  font-size: 1.3rem;
+  opacity: 0;
+}
+
+.cf-burst.fire span { animation: cfb 1.1s ease-out forwards; }
+@keyframes cfb {
+  0% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(0.5);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--fx, 60px), var(--fy, -120px)) scale(1.1) rotate(180deg);
+  }
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   FOX IMAGE STYLING (FOR LOGIN & SIGNUP)
+───────────────────────────────────────────────────────────────────────────── */
+
+.fox-image {
+  filter: drop-shadow(0 12px 30px rgba(0, 0, 0, 0.35)) !important;
+  opacity: 1;
+  width: 115%;
+  height: 115%;
+  object-fit: contain;
+  transform: scale(1.05);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   REDUCED MOTION SUPPORT
+───────────────────────────────────────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .mascot-wrap * {
+    animation: none !important;
+  }
+}
