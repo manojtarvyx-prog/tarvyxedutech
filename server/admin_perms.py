@@ -1,6 +1,6 @@
 """Sub-admin permissions for the Admin Console.
 
-Two Master Admins (Manoj and Sahera, see MASTER_ADMIN_EMAILS in main.py) can do
+The Master Admin (Manoj, see MASTER_ADMIN_EMAILS in database.py) can do
 everything and are the only ones who can create admins or change permissions.
 Every other admin (a "sub-admin") gets a level for each area:
 

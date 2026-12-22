@@ -230,8 +230,12 @@ def ensure_admin_access_schema():
             tuple(MASTER_ADMIN_EMAILS),
         )
 
-        # Legacy built-in/trainee admin accounts must not retain admin access.
-        # Do NOT reset other rows here, so a Master Admin's future grant survives restarts.
+        # Revoke former master accounts without changing ordinary sub-admin grants.
+        conn.execute(
+            f"""UPDATE admins SET is_master=0, admin_access=0, status='disabled', permissions='[]'
+                WHERE is_master=1 AND lower(trim(email)) NOT IN ({placeholders})""",
+            tuple(MASTER_ADMIN_EMAILS),
+        )
 
 ensure_admin_access_schema()
 
@@ -1278,7 +1282,7 @@ def admin_login_post(request: Request, email: str = Form(""), password: str = Fo
             "admin_login.html",
             {
                 "request": request,
-                "error": "Admin access is not enabled for this account. Please contact Manoj or Sahera."
+                "error": "Admin access is not enabled for this account. Please contact Manoj."
             },
         )
     resp = RedirectResponse("/admin", status_code=303)
@@ -2125,7 +2129,7 @@ def admin_admin_access(
 
         target_email = target["email"].strip().lower()
 
-        # Manoj and Sahera are permanent Master Admins.
+        # Manoj is the permanent Master Admin.
         if target_email in MASTER_ADMIN_EMAILS:
             return RedirectResponse("/admin/admins", status_code=303)
 

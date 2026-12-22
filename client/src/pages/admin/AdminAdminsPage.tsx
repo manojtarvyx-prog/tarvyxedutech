@@ -73,7 +73,7 @@ export function AdminAdminsPage({ payload }: { payload: SpaPayload }) {
       <div className="am">
         <div className="am-head">
           <h1>Admin Management</h1>
-          <p><b>Manoj Kumar</b> and <b>Sahera Tazeen</b> are Master Admins with full access to everything. Sub-admins only see and change the areas you allow.</p>
+          <p><b>Manoj Kumar</b> is the Master Admin with full access to everything. Sub-admins only see and change the areas you allow.</p>
         </div>
         {c.error && <div className="am-alert err">{c.error}</div>}
         {c.success && <div className="am-alert ok">{c.success}</div>}

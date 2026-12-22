@@ -460,7 +460,7 @@ def cmd_push(args):
     print(f"Done: {total} rows and {len(files)} files copied into {host}.")
 
 
-MASTER_EMAILS = ("sahera.s.admin@tarvyxmindsystems.com", "manoj.s.admin@tarvyxmindsystems.com")
+
 
 
 def cmd_restore(args):
@@ -471,7 +471,7 @@ def cmd_restore(args):
     with open(args.file, "rb") as fh:
         data = fh.read()
     try:
-        summary = restore.restore_bytes(data, database.get_db, master_emails=MASTER_EMAILS)
+        summary = restore.restore_bytes(data, database.get_db, master_emails=database.MASTER_ADMIN_EMAILS)
     except restore.RestoreError as e:
         die(str(e))
     print(f"Restored {summary['tables']} tables, {summary['rows']} rows, {summary['files']} files into {storage.describe()}.")

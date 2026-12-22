@@ -16,7 +16,7 @@ export function AdminDeniedPage({ payload }: { payload: SpaPayload }) {
           <h1>No access{areaLabel ? ` to ${areaLabel}` : ""}</h1>
           <p>{reason}</p>
           <p className="denied-sub">
-            Your permissions are set by the Master Admins (Manoj Kumar and Sahera Tazeen). Ask one of them if you need access.
+            Your permissions are set by the Master Admin (Manoj Kumar). Ask him if you need access.
           </p>
           <div className="denied-actions">
             <a className="btn btn-primary" href="/admin">Back to dashboard</a>

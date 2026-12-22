@@ -59,7 +59,7 @@ A reset with **Set & Email** works the same way: the person is emailed a tempora
 
 ```powershell
 python manage.py list                                   # every account
-python manage.py set-password admin sahera.s.admin@tarvyxmindsystems.com
+python manage.py set-password admin manoj.s.admin@tarvyxmindsystems.com
 python manage.py set-password student STU-2026-0002 --generate   # user ID or email; must change at sign-in
 python manage.py create-user teacher --name "Priya Rao" --email priya@school.com --subject Maths
 python manage.py create-user admin --name "Ravi" --email ravi@tms.com --grant
@@ -205,7 +205,7 @@ Vercel runs the app as a serverless function. Its disk is read-only and wiped be
 
 ### 8. After it's live
 
-* Sign in as admin and **change both Master Admin passwords** (Admin → Change Password).
+* Sign in as admin and **change the Master Admin password** (Admin → Change Password).
 * To manage the cloud database from your PC, put the connection string in the terminal first; every `manage.py` command then works on Neon:
 
   ```powershell

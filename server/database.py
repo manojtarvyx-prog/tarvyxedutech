@@ -8,20 +8,7 @@ _EMOJI = re.compile("[\U0001F000-\U0001FAFF\u2600-\u27BF\u2B00-\u2BFF\u23E9-\u23
 
 PBKDF2_ITERATIONS = 260000
 
-# Built-in Master Admins.
-# Normal admins can be granted/revoked by a Master Admin.
-MASTER_ADMIN_EMAILS = {
-    "manoj.s.admin@tarvyxmindsystems.com",
-    "sahera.s.admin@tarvyxmindsystems.com",
-}
-
-# Optional local SQLite master email, kept outside source control.
-_local_master = os.path.join(os.path.dirname(DB_PATH), ".env.master")
-if not storage.CLOUD_DB and not storage.ON_VERCEL and os.path.isfile(_local_master):
-    with open(_local_master, encoding="utf8") as config:
-        email = config.read().strip().lower()
-        if email:
-            MASTER_ADMIN_EMAILS.add(email)
+MASTER_ADMIN_EMAILS = frozenset({"manoj.s.admin@tarvyxmindsystems.com"})
 
 # Permissions available to normal admins.
 ADMIN_PERMISSIONS = [
@@ -107,7 +94,7 @@ def _schema_is_current():
 
 
 def apply_initial_admin_password():
-    """First sign-in for the two Master Admins on a new database.
+    """First sign-in for the Master Admin on a new database.
 
     If INITIAL_ADMIN_PASSWORD is set (Vercel > Settings > Environment Variables),
     each Master Admin account gets that password ONCE and must choose its own
@@ -518,7 +505,7 @@ def migrate_db():
             conn.execute("ALTER TABLE admins ADD COLUMN permissions TEXT DEFAULT '[]'")
             print("  [migrate] Added admin permissions column")
 
-        # Never trust the database to keep the two Master Admin accounts
+        # Never trust the database to keep the Master Admin account
         # correctly classified. Re-apply their protected status on every start.
         for master_email in MASTER_ADMIN_EMAILS:
             conn.execute(
@@ -527,15 +514,6 @@ def migrate_db():
                    WHERE lower(email)=lower(?)""",
                 (master_email,)
             )
-
-        # Any account that is not one of the two Master Admins is a normal
-        # admin. It may only log in when status='active' and permissions exist.
-        conn.execute(
-            f"""UPDATE admins
-               SET is_master=0
-               WHERE lower(email) NOT IN ({",".join("?" for _ in MASTER_ADMIN_EMAILS)})""",
-            tuple(MASTER_ADMIN_EMAILS)
-        )
 
         student_cols = [r["name"] for r in conn.execute("PRAGMA table_info(students)").fetchall()]
         if "ai_intro_seen" not in student_cols:
@@ -683,7 +661,6 @@ def migrate_db():
         # Other people must be explicitly granted admin access from the
         # Admin Management screen before they can log in as an admin.
         master_admins = [
-            ("Sahera Tazeen", "sahera.s.admin@tarvyxmindsystems.com", "Founder & Managing Director"),
             ("Manoj Kumar", "manoj.s.admin@tarvyxmindsystems.com", "Founder & Chief Executive Officer"),
         ]
 
