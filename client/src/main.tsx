@@ -2,19 +2,33 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import { currentPortal, portalLoginPath, redirectUrlForWrongPortal } from "@/utils/portalHost";
 
-// Vercel serves one SPA shell. Select the portal before the router requests page data.
-const { hostname, pathname, search, hash } = window.location;
-const portal = /^(student|teacher|parent|admin)\.tarvyxedutech\.tarvyxmindsystems\.com$/i.exec(hostname)?.[1]?.toLowerCase();
-if (portal && /^\/(?:login\/?)?$/.test(pathname)) {
-  const login = portal === "student" ? "/login" : `/${portal}/login`;
-  if (pathname !== login) {
-    window.history.replaceState(window.history.state, "", login + search + hash);
+// Vercel serves one SPA shell across student/teacher/parent/admin subdomains.
+// Enforce the matching portal subdomain and login route before the router fetches page data.
+const { pathname, search, hash } = window.location;
+const portal = currentPortal();
+let redirecting = false;
+
+if (portal) {
+  if (/^\/(?:login\/?)?$/.test(pathname)) {
+    const login = portalLoginPath(portal.role);
+    if (pathname !== login) {
+      window.history.replaceState(window.history.state, "", login + search + hash);
+    }
+  } else {
+    const target = redirectUrlForWrongPortal(pathname + search + hash);
+    if (target) {
+      redirecting = true;
+      window.location.replace(target);
+    }
   }
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
-);
+if (!redirecting) {
+  ReactDOM.createRoot(document.getElementById("root")!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  );
+}

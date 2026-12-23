@@ -896,7 +896,7 @@ def seed_demo_data():
             ("Python Programming","Python Crash Course — Video","Video","▶️"),
             ("Python Programming","Pandas Cheat Sheet","PDF","📄"),
             ("Python Programming","ML Quiz — Supervised Learning","Quiz","📝"),
-            ("Machine Learning","Deep Learning Notes","Note","📒"),
+            ("Deep Learning","Deep Learning Notes","Note","📒"),
             ("Machine Learning","NLP Tutorial — Video","Video","▶️"),
             ("Data Science","LLM Prompt Engineering Guide","PDF","📄"),
             ("NLP","Quantum Computing Intro Notes","Note","📒"),

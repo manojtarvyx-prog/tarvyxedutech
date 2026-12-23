@@ -1,30 +1,48 @@
 import React from "react";
 
-const COURSE_RULES: Array<[string, string, string]> = [
-  ["quantum", "tarvyx-course-icons/quantum.png", "#A855F7"],
-  ["nlp", "tarvyx-course-icons/nlp.png", "#3B82F6"],
-  ["natural language", "tarvyx-course-icons/nlp.png", "#3B82F6"],
-  ["llm", "tarvyx-course-icons/llm.png", "#F59E0B"],
-  ["generative", "tarvyx-course-icons/llm.png", "#F59E0B"],
-  ["deep learning", "tarvyx-course-icons/deep-learning.png", "#8B5CF6"],
-  ["neural", "tarvyx-course-icons/deep-learning.png", "#8B5CF6"],
-  ["machine learning", "tarvyx-course-icons/machine-learning.png", "#22C55E"],
-  ["ml", "tarvyx-course-icons/machine-learning.png", "#22C55E"],
-  ["eda", "tarvyx-course-icons/eda.png", "#F97316"],
-  ["visuali", "tarvyx-course-icons/eda.png", "#F97316"],
-  ["data science", "tarvyx-course-icons/data-science.png", "#F97316"],
-  ["data", "tarvyx-course-icons/data-science.png", "#F97316"],
-  ["python", "course-icons/python.svg", "#8B5CF6"],
+const COURSE_RULES: Array<{ keys: string[]; img: string; color: string }> = [
+  { keys: ["python", "python programming"], img: "tarvyx-course-icons/python.png", color: "#3B82F6" },
+  { keys: ["quantum", "quantum computing"], img: "tarvyx-course-icons/quantum.png", color: "#A855F7" },
+  { keys: ["nlp", "natural language processing", "natural language"], img: "tarvyx-course-icons/nlp.png", color: "#3B82F6" },
+  { keys: ["llm", "llms", "generative ai", "genai", "generative"], img: "tarvyx-course-icons/llm.png", color: "#F59E0B" },
+  { keys: ["eda", "exploratory data analysis", "data visualization", "visuali"], img: "tarvyx-course-icons/eda.png", color: "#F97316" },
+  { keys: ["machine learning", "ml"], img: "tarvyx-course-icons/machine-learning.png", color: "#22C55E" },
+  { keys: ["deep learning", "neural network", "neural networks", "neural"], img: "tarvyx-course-icons/deep-learning.png", color: "#8B5CF6" },
+  { keys: ["data science", "data"], img: "tarvyx-course-icons/data-science.png", color: "#F97316" },
 ];
 
 export function matchCourse(course?: string | null): { img: string; color: string } {
-  const c = (course || "").toLowerCase();
-  const words = c.split(/\s+/);
-  for (const [key, img, color] of COURSE_RULES) {
-    if (words.includes(key) || (key.length > 3 && c.includes(key))) {
-      return { img, color };
+  const c = (course || "").trim().toLowerCase();
+  if (!c) return { img: "course-icons/general.svg", color: "#8B5CF6" };
+
+  // 1. Exact course/subject match first so "Python" never falls into another course.
+  for (const rule of COURSE_RULES) {
+    if (rule.keys.includes(c)) {
+      return { img: rule.img, color: rule.color };
     }
   }
+
+  // 2. Word-boundary / phrase match, prioritizing the earliest match in the title.
+  const words = c.split(/[^a-z0-9]+/).filter(Boolean);
+  let best: { pos: number; len: number; img: string; color: string } | null = null;
+  for (const rule of COURSE_RULES) {
+    for (const key of rule.keys) {
+      let pos = -1;
+      if (key.length <= 3) {
+        if (words.includes(key)) {
+          pos = c.indexOf(key);
+        }
+      } else {
+        pos = c.indexOf(key);
+      }
+      if (pos !== -1) {
+        if (!best || pos < best.pos || (pos === best.pos && key.length > best.len)) {
+          best = { pos, len: key.length, img: rule.img, color: rule.color };
+        }
+      }
+    }
+  }
+  if (best) return { img: best.img, color: best.color };
   return { img: "course-icons/general.svg", color: "#8B5CF6" };
 }
 

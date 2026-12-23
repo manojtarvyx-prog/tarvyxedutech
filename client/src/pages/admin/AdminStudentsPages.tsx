@@ -212,7 +212,11 @@ export function AdminStudentsPage({ payload }: { payload: SpaPayload }) {
               <label>Course</label>
               <select className="inp" name="class_id" value={selectedClass} onChange={(e) => setSelectedClass(e.target.value)}>
                 <option value="">— None —</option>
-                {classes.map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}
+                {classes.map((cl) => (
+                  <option key={cl.id} value={cl.id}>
+                    {cl.subject && String(cl.subject).toLowerCase() !== String(cl.name).toLowerCase() ? `${cl.name} (${cl.subject})` : cl.name}
+                  </option>
+                ))}
               </select>
             </div>
             {selectedClass && (
@@ -317,9 +321,9 @@ export function AdminStudentDetailPage({ payload }: { payload: SpaPayload }) {
         <div className="card">
           <div className="card-head"><div className="card-head-left"><Icon name="create-student" size={18} /> Add a Course Enrolment</div></div>
           <form method="post" action={`/admin/students/${student.id}/enrolments`}>
-            <div className="field"><label>Course</label><select className="inp" name="class_id" required>{allClasses.filter((cl) => !enrolledIds.has(cl.id)).map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}</select></div>
+            <div className="field"><label>Course</label><select className="inp" name="class_id" required>{allClasses.filter((cl) => !enrolledIds.has(cl.id)).map((cl) => <option key={cl.id} value={cl.id}>{cl.subject && String(cl.subject).toLowerCase() !== String(cl.name).toLowerCase() ? `${cl.name} (${cl.subject})` : cl.name}</option>)}</select></div>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 8 }}>
-              <div className="field"><label>Teacher</label><select className="inp" name="teacher_id"><option value="">— No teacher yet —</option>{allTeachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></div>
+              <div className="field"><label>Teacher</label><select className="inp" name="teacher_id"><option value="">— No teacher yet —</option>{allTeachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}{t.subject ? ` · ${t.subject}` : ""}</option>)}</select></div>
               <div className="field"><label>Start date</label><input className="inp" type="date" name="start_date" /></div>
             </div>
             <div className="field"><label>Status</label><select className="inp" name="status">{enrolStatuses.map((st) => <option key={st} value={st}>{st}</option>)}</select></div>
@@ -357,7 +361,7 @@ export function AdminStudentDetailPage({ payload }: { payload: SpaPayload }) {
                 <summary style={{ cursor: "pointer", color: "var(--purple)", fontSize: ".8rem", fontWeight: 600 }}>Change teacher, timings, start date or status</summary>
                 <form method="post" action={`/admin/students/${student.id}/enrolments/${e.class_id}/edit`} style={{ marginTop: 10 }}>
                   <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8 }}>
-                    <div className="field"><label>Teacher</label><select className="inp" name="teacher_id" defaultValue={e.teacher_id || ""}><option value="">— No teacher —</option>{allTeachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></div>
+                    <div className="field"><label>Teacher</label><select className="inp" name="teacher_id" defaultValue={e.teacher_id || ""}><option value="">— No teacher —</option>{allTeachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}{t.subject ? ` · ${t.subject}` : ""}</option>)}</select></div>
                     <div className="field"><label>Start date</label><input className="inp" type="date" name="start_date" defaultValue={e.start_date || ""} /></div>
                     <div className="field"><label>Status</label><select className="inp" name="status" defaultValue={e.status}>{enrolStatuses.map((st) => <option key={st} value={st}>{st}</option>)}</select></div>
                   </div>

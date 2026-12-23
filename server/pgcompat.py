@@ -18,6 +18,7 @@ wraps a psycopg connection so it behaves like sqlite3:
 Each statement runs in autocommit mode, so one failed statement never poisons the next.
 """
 import decimal
+import queue
 import re
 import sqlite3
 import threading
@@ -338,15 +339,11 @@ class Cursor:
         pass
 
 
-_local = threading.local()
+_pools = {}             # dsn -> queue.LifoQueue of warm psycopg connections
+_POOL_MAX = 12
 
 
-def _raw_connection(dsn):
-    """One live connection per worker thread, reused across requests (opening a TLS
-    connection to Neon for every query would be slow)."""
-    raw = getattr(_local, "raw", None)
-    if raw is not None and not raw.closed and not raw.broken and getattr(_local, "dsn", None) == dsn:
-        return raw
+def _new_raw_connection(dsn):
     raw = psycopg.connect(dsn, autocommit=True, prepare_threshold=None, connect_timeout=15)
     _use_school_clock(raw)
     with _lock:
@@ -359,15 +356,58 @@ def _raw_connection(dsn):
                 except psycopg.Error:      # another instance created them at the same moment
                     pass
             _helpers_ready.add(dsn)
-    _local.raw, _local.dsn = raw, dsn
     return raw
+
+
+def _get_pool(dsn):
+    with _lock:
+        p = _pools.get(dsn)
+        if p is None:
+            p = queue.LifoQueue(maxsize=_POOL_MAX)
+            _pools[dsn] = p
+        return p
+
+
+def _acquire_connection(dsn):
+    """Borrow a warm live connection shared across all worker threads (avoids up to
+    40 cold ~600ms TLS handshakes to Neon under concurrent load)."""
+    pool = _get_pool(dsn)
+    while True:
+        try:
+            raw = pool.get_nowait()
+        except queue.Empty:
+            return _new_raw_connection(dsn)
+        if raw is not None and not raw.closed and not raw.broken:
+            return raw
+        try:
+            raw.close()
+        except Exception:
+            pass
+
+
+def _release_connection(dsn, raw):
+    if raw is None or raw.closed or raw.broken:
+        try:
+            if raw is not None:
+                raw.close()
+        except Exception:
+            pass
+        return
+    try:
+        _get_pool(dsn).put_nowait(raw)
+    except queue.Full:
+        try:
+            raw.close()
+        except Exception:
+            pass
 
 
 class Connection:
     def __init__(self, dsn):
         self.dsn = dsn
-        self.raw = _raw_connection(dsn)
+        self.raw = _acquire_connection(dsn)
         self.row_factory = None
+        self._closed = False
 
     def run(self, q, args=()):
         try:
@@ -375,7 +415,7 @@ class Connection:
         except psycopg.OperationalError:
             if not (self.raw.closed or self.raw.broken):
                 raise
-            self.raw = _raw_connection(self.dsn)      # idle connection was dropped: reconnect once
+            self.raw = _new_raw_connection(self.dsn)  # idle connection was dropped: reconnect once
             return self.raw.execute(q, args)
 
     def id_tables(self):
@@ -414,7 +454,11 @@ class Connection:
         pass
 
     def close(self):
-        pass                       # the thread's connection stays open for the next request
+        if self._closed:
+            return
+        self._closed = True
+        _release_connection(self.dsn, self.raw)
+        self.raw = None
 
     def __enter__(self):
         return self

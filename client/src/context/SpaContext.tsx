@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { useLocation, useNavigate } from "react-router-dom";
 import type { SpaPayload } from "@/types/spa";
 import { DEFAULT_GLOBALS } from "@/types/spa";
-import { standaloneStudio, fetchSpaPage, isDownloadOrExternalUrl, readInitialPayload, submitSpaForm } from "@/services/spaClient";
+import { apiUrl, standaloneStudio, fetchSpaPage, isDownloadOrExternalUrl, readInitialPayload, submitSpaForm } from "@/services/spaClient";
 import { useTheme } from "@/context/ThemeContext";
 import {
   arePageAssetsReady,
@@ -10,6 +10,10 @@ import {
   preloadAssetsForPath,
   preparePageAssets,
 } from "@/pages/registry";
+import {
+  redirectUrlForWrongPortal,
+  redirectUrlForWrongPortalTemplate,
+} from "@/utils/portalHost";
 
 interface ToastItem {
   id: number;
@@ -58,6 +62,30 @@ function offlineAuthPayload(href: string, message: string): SpaPayload | null {
   };
 }
 
+const INSTANT_LOGIN_TEMPLATES: Record<string, string> = {
+  "/login": "login.html",
+  "/teacher/login": "teacher_login.html",
+  "/parent/login": "parent_login.html",
+  "/admin/login": "admin_login.html",
+};
+
+function instantLoginPayload(pathname: string, rawSearch: string): SpaPayload | null {
+  const tpl = INSTANT_LOGIN_TEMPLATES[pathname];
+  if (!tpl) return null;
+  const qs = new URLSearchParams(rawSearch.replace(/^\?/, ""));
+  return {
+    template: tpl,
+    path: pathname,
+    query: rawSearch.replace(/^\?/, ""),
+    context: {
+      error: null,
+      welcome: qs.get("welcome") === "1",
+      restored: qs.get("restored") === "1",
+    },
+    globals: DEFAULT_GLOBALS,
+  };
+}
+
 function dismissBootLoader() {
   const el = document.getElementById("tx-boot-loader");
   if (!el || el.classList.contains("is-done")) return;
@@ -72,8 +100,10 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
   const navigate = useNavigate();
   const { setMobileNavOpen } = useTheme();
   const initialRef = useRef<SpaPayload | null | undefined>(undefined);
+  const warmedBackendRef = useRef(false);
   if (initialRef.current === undefined) {
-    initialRef.current = readInitialPayload();
+    initialRef.current =
+      readInitialPayload() ?? instantLoginPayload(window.location.pathname, window.location.search);
   }
 
   const [payload, setPayload] = useState<SpaPayload | null>(initialRef.current ?? null);
@@ -110,6 +140,14 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const revealWhenReady = useCallback(async (nextPayload: SpaPayload, reqId: number) => {
+    const targetPath = nextPayload.path
+      ? nextPayload.path + (nextPayload.query ? `?${nextPayload.query}` : "")
+      : window.location.pathname + window.location.search;
+    const crossPortal = redirectUrlForWrongPortalTemplate(nextPayload.template, targetPath);
+    if (crossPortal) {
+      window.location.replace(crossPortal);
+      return false;
+    }
     const assetV = nextPayload.globals?.asset_v || assetVRef.current || DEFAULT_ASSET_V;
     assetVRef.current = assetV;
     await preparePageAssets(nextPayload.template, assetV);
@@ -127,18 +165,28 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
     }
   }, [pageReady, error]);
 
-  // If the server injected initial payload in HTML, still wait for ALL CSS & component chunk before showing.
+  // If the server injected initial payload (or we rendered a local instant login screen),
+  // reveal as soon as CSS + component chunk load, and warm Render silently in the background.
   useEffect(() => {
     const init = initialRef.current;
     if (!init) return;
     const reqId = ++activeReqRef.current;
     void revealWhenReady(init, reqId);
+    if (!warmedBackendRef.current && INSTANT_LOGIN_TEMPLATES[init.path]) {
+      warmedBackendRef.current = true;
+      void fetch(apiUrl("/healthz"), { credentials: "omit", cache: "no-store" }).catch(() => {});
+    }
   }, [revealWhenReady]);
 
   const loadUrl = useCallback(
     async (href: string, opts?: { replace?: boolean; updateHistory?: boolean }) => {
       if (isDownloadOrExternalUrl(href)) {
         window.location.href = href;
+        return;
+      }
+      const crossPortal = redirectUrlForWrongPortal(href);
+      if (crossPortal) {
+        window.location.assign(crossPortal);
         return;
       }
       const reqId = ++activeReqRef.current;
@@ -226,6 +274,11 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
     async (href: string, opts?: { replace?: boolean }) => {
       if (isDownloadOrExternalUrl(href)) {
         window.location.href = href;
+        return;
+      }
+      const crossPortal = redirectUrlForWrongPortal(href);
+      if (crossPortal) {
+        window.location.assign(crossPortal);
         return;
       }
       if (standaloneStudio(href)) {
@@ -343,7 +396,7 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
       if (a.target && a.target !== "_self") return;
       if (a.hasAttribute("download") || a.hasAttribute("data-no-spa")) return;
       const href = a.getAttribute("href") || "";
-      if (href.startsWith("#") || isDownloadOrExternalUrl(href) || standaloneStudio(href)) return;
+      if (href.startsWith("#") || isDownloadOrExternalUrl(href) || standaloneStudio(href) || redirectUrlForWrongPortal(href)) return;
       preloadAssetsForPath(href, assetVRef.current);
     };
 
@@ -357,6 +410,12 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
       const href = a.getAttribute("href") || "";
       if (isDownloadOrExternalUrl(href)) return;
       if (href.startsWith("#")) return;
+      const crossPortal = redirectUrlForWrongPortal(href);
+      if (crossPortal) {
+        e.preventDefault();
+        window.location.assign(crossPortal);
+        return;
+      }
       if (a.hasAttribute("data-router-link")) return;
       if (a.closest("[data-studio-root]") && (href === "/teacher/studio" || href.startsWith("/teacher/studio/"))) return;
       e.preventDefault();
@@ -377,10 +436,12 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
     };
 
     document.addEventListener("pointerenter", onPointerEnter, { capture: true, passive: true });
+    document.addEventListener("pointerdown", onPointerEnter, { capture: true, passive: true });
     document.addEventListener("click", onClick);
     document.addEventListener("submit", onSubmit);
     return () => {
       document.removeEventListener("pointerenter", onPointerEnter, { capture: true });
+      document.removeEventListener("pointerdown", onPointerEnter, { capture: true });
       document.removeEventListener("click", onClick);
       document.removeEventListener("submit", onSubmit);
     };

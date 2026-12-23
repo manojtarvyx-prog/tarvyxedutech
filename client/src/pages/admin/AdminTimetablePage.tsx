@@ -4,6 +4,70 @@ import { Icon } from "@/components/Icon";
 import { DayTimes } from "@/components/DayTimes";
 import type { SpaPayload } from "@/types/spa";
 
+function courseLabel(cl: any): string {
+  const name = String(cl?.name || "");
+  const subj = String(cl?.subject || "").trim();
+  return subj && subj.toLowerCase() !== name.trim().toLowerCase() ? `${name} (${subj})` : name;
+}
+
+function classSubject(classes: any[], classId: string | number): string {
+  const cl = classes.find((x) => String(x.id) === String(classId));
+  return String(cl?.subject || cl?.name || "").trim();
+}
+
+function TimetableEditForm({
+  row,
+  classes,
+  teachers,
+  days,
+}: {
+  row: any;
+  classes: any[];
+  teachers: any[];
+  days: string[];
+}) {
+  const [classId, setClassId] = useState(String(row.class_id || ""));
+  const [subject, setSubject] = useState(String(row.subject || classSubject(classes, row.class_id)));
+
+  return (
+    <form method="post" action={`/admin/timetable/${row.id}/edit`} style={{ marginTop: 10, padding: 12, background: "var(--bg3)", borderRadius: "var(--r)", display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
+      <div className="field">
+        <label>Course</label>
+        <select
+          className="inp"
+          name="class_id"
+          value={classId}
+          onChange={(e) => {
+            const nextId = e.target.value;
+            setClassId(nextId);
+            const nextSubj = classSubject(classes, nextId);
+            if (nextSubj) setSubject(nextSubj);
+          }}
+          required
+        >
+          {classes.map((cl) => <option key={cl.id} value={cl.id}>{courseLabel(cl)}</option>)}
+        </select>
+      </div>
+      <div className="field">
+        <label>Teacher</label>
+        <select className="inp" name="teacher_id" defaultValue={row.teacher_id || ""}>
+          <option value="">— No teacher —</option>
+          {teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}{t.subject ? ` · ${t.subject}` : ""}</option>)}
+        </select>
+      </div>
+      <div className="field"><label>Day</label><select className="inp" name="day" defaultValue={row.day} required>{days.map((d) => <option key={d}>{d}</option>)}</select></div>
+      <div />
+      <div className="field"><label>Start time</label><input className="inp" type="time" name="start_time" defaultValue={row.start_time} required /></div>
+      <div className="field"><label>End time</label><input className="inp" type="time" name="end_time" defaultValue={row.end_time} required /></div>
+      <div className="field"><label>Subject</label><input className="inp" name="subject" value={subject} onChange={(e) => setSubject(e.target.value)} required /></div>
+      <div className="field"><label>Room</label><input className="inp" name="room" defaultValue={row.room} /></div>
+      <div className="field"><label><input type="checkbox" name="is_online" value="1" defaultChecked={Boolean(row.is_online)} /> Online session</label></div>
+      <div className="field"><label>Meeting link</label><input className="inp" type="url" name="meeting_link" defaultValue={row.meeting_link || ""} /></div>
+      <div style={{ gridColumn: "1/-1" }}><button className="btn btn-purple btn-sm" type="submit">Save changes</button></div>
+    </form>
+  );
+}
+
 export function AdminTimetablePage({ payload }: { payload: SpaPayload }) {
   const c = payload.context;
   const days: string[] = c.days || ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -15,6 +79,21 @@ export function AdminTimetablePage({ payload }: { payload: SpaPayload }) {
   const [activeDay, setActiveDay] = useState(c.today_name || days[0]);
   const [editingRow, setEditingRow] = useState<number | null>(null);
   const [newOnline, setNewOnline] = useState(false);
+  const [newClassId, setNewClassId] = useState(classes[0]?.id ? String(classes[0].id) : "");
+  const [newSubject, setNewSubject] = useState(classes[0] ? String(classes[0].subject || classes[0].name || "") : "");
+
+  React.useEffect(() => {
+    if (!classes.length) {
+      setNewClassId("");
+      setNewSubject("");
+      return;
+    }
+    if (!classes.some((cl) => String(cl.id) === String(newClassId))) {
+      const first = classes[0];
+      setNewClassId(String(first.id));
+      setNewSubject(String(first.subject || first.name || ""));
+    }
+  }, [classes, newClassId]);
 
   const dayRows = (rowsByDay[activeDay] || []).slice().sort((a, b) => String(a.start_time || "").localeCompare(String(b.start_time || "")));
 
@@ -73,19 +152,7 @@ export function AdminTimetablePage({ payload }: { payload: SpaPayload }) {
                   </form>
                 </div>
                 {editingRow === r.id && (
-                  <form method="post" action={`/admin/timetable/${r.id}/edit`} style={{ marginTop: 10, padding: 12, background: "var(--bg3)", borderRadius: "var(--r)", display: "grid", gridTemplateColumns: "repeat(2,1fr)", gap: 8 }}>
-                    <div className="field"><label>Course</label><select className="inp" name="class_id" defaultValue={r.class_id} required>{classes.map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}</select></div>
-                    <div className="field"><label>Teacher</label><select className="inp" name="teacher_id" defaultValue={r.teacher_id || ""}><option value="">— No teacher —</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></div>
-                    <div className="field"><label>Day</label><select className="inp" name="day" defaultValue={r.day} required>{days.map((d) => <option key={d}>{d}</option>)}</select></div>
-                    <div />
-                    <div className="field"><label>Start time</label><input className="inp" type="time" name="start_time" defaultValue={r.start_time} required /></div>
-                    <div className="field"><label>End time</label><input className="inp" type="time" name="end_time" defaultValue={r.end_time} required /></div>
-                    <div className="field"><label>Subject</label><input className="inp" name="subject" defaultValue={r.subject} required /></div>
-                    <div className="field"><label>Room</label><input className="inp" name="room" defaultValue={r.room} /></div>
-                    <div className="field"><label><input type="checkbox" name="is_online" value="1" defaultChecked={Boolean(r.is_online)} /> Online session</label></div>
-                    <div className="field"><label>Meeting link</label><input className="inp" type="url" name="meeting_link" defaultValue={r.meeting_link || ""} /></div>
-                    <div style={{ gridColumn: "1/-1" }}><button className="btn btn-purple btn-sm" type="submit">Save changes</button></div>
-                  </form>
+                  <TimetableEditForm key={r.id} row={r} classes={classes} teachers={teachers} days={days} />
                 )}
               </div>
             )) : <p style={{ color: "var(--gray3)", fontSize: ".84rem", textAlign: "center", padding: 14 }}>Nothing scheduled yet.</p>}
@@ -95,10 +162,31 @@ export function AdminTimetablePage({ payload }: { payload: SpaPayload }) {
         <div className="card">
           <div className="card-head"><div className="card-head-left"><Icon name="teacher-timetable" size={18} /> Schedule a Session</div></div>
           <form method="post" action="/admin/timetable">
-            <div className="field"><label>Course</label><select className="inp" name="class_id" required>{classes.map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}</select></div>
-            <div className="field"><label>Teacher</label><select className="inp" name="teacher_id"><option value="">— No teacher —</option>{teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}</option>)}</select></div>
+            <div className="field">
+              <label>Course</label>
+              <select
+                className="inp"
+                name="class_id"
+                value={newClassId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setNewClassId(nextId);
+                  setNewSubject(classSubject(classes, nextId));
+                }}
+                required
+              >
+                {classes.map((cl) => <option key={cl.id} value={cl.id}>{courseLabel(cl)}</option>)}
+              </select>
+            </div>
+            <div className="field">
+              <label>Teacher</label>
+              <select className="inp" name="teacher_id">
+                <option value="">— No teacher —</option>
+                {teachers.map((t) => <option key={t.id} value={t.id}>{t.full_name}{t.subject ? ` · ${t.subject}` : ""}</option>)}
+              </select>
+            </div>
             <div className="field"><label>Days &amp; timings</label><DayTimes days={days} prefix="ttNewDays" /></div>
-            <div className="field"><label>Subject</label><input className="inp" name="subject" required /></div>
+            <div className="field"><label>Subject</label><input className="inp" name="subject" value={newSubject} onChange={(e) => setNewSubject(e.target.value)} required /></div>
             <div className="field"><label>Room</label><input className="inp" name="room" placeholder="e.g. Lab A" /></div>
             <div className="field"><label><input type="checkbox" name="is_online" value="1" checked={newOnline} onChange={(e) => setNewOnline(e.target.checked)} /> Online session</label></div>
             {newOnline && <div className="field"><label>Meeting link</label><input className="inp" type="url" name="meeting_link" placeholder="https://meet.google.com/xxx-yyyy-zzz" /></div>}

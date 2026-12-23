@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 
 export type StyleGroup = "portal" | "studio";
 
-const LOAD_TIMEOUT_MS = 8000;
+const LOAD_TIMEOUT_MS = 4000;
 const loadedSheets = new Set<string>();
 const sheetPromises = new Map<string, Promise<void>>();
 let initialSheetsPromise: Promise<void> | null = null;

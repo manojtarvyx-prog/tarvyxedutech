@@ -63,6 +63,8 @@ export function TeacherPtmPage({ payload }: { payload: SpaPayload }) {
   }, [initialTab, payload.query]);
   const [search, setSearch] = useState("");
   const [resFilter, setResFilter] = useState("All");
+  const [resClassId, setResClassId] = useState("");
+  const [resSubject, setResSubject] = useState("");
   const [examQs, setExamQs] = useState<ExamQ[]>([{ q: "", options: ["", "", "", ""], ans: 0 }]);
 
   const students: any[] = c.students_detail || [];
@@ -80,6 +82,12 @@ export function TeacherPtmPage({ payload }: { payload: SpaPayload }) {
   const teacherNotices: any[] = c.teacher_notices || [];
   const [allowRetake, setAllowRetake] = useState(false);
   const myClasses: any[] = c.my_classes || [];
+  React.useEffect(() => {
+    if (myClasses.length === 1) {
+      setResClassId(String(myClasses[0].id));
+      setResSubject(String(myClasses[0].subject || myClasses[0].name || ""));
+    }
+  }, [myClasses.length]); // eslint-disable-line react-hooks/exhaustive-deps
   const weekDays: string[] = c.week_days || ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
   const weekGrid: Record<string, any[]> = c.week_grid || {};
   const hours = c.hours || { taught_hours: 0, sessions: 0, weekly_hours: 0, weekly_slots: 0 };
@@ -596,12 +604,23 @@ export function TeacherPtmPage({ payload }: { payload: SpaPayload }) {
             {!myClasses.length && <p>You have no assigned classes. Enter an exact course name or subject to share with students enrolled in matching classes.</p>}
             <form method="post" action="/teacher/resources" encType="multipart/form-data" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(170px,1fr))", gap: 10, alignItems: "end" }}>
               {myClasses.length > 0 && <label style={{ fontSize: 11, color: "var(--gray3)" }}>CLASS
-                <select className="inp" name="class_id" required defaultValue={myClasses.length === 1 ? myClasses[0].id : ""}>
+                <select
+                  className="inp"
+                  name="class_id"
+                  required
+                  value={resClassId}
+                  onChange={(e) => {
+                    const nextId = e.target.value;
+                    setResClassId(nextId);
+                    const cl = myClasses.find((x) => String(x.id) === String(nextId));
+                    if (cl) setResSubject(String(cl.subject || cl.name || ""));
+                  }}
+                >
                   <option value="">Choose a class</option>
                   {myClasses.map((cl) => <option key={cl.id} value={cl.id}>{cl.name} ({cl.subject})</option>)}
                 </select>
               </label>}
-              <div><label style={{ fontSize: 11, color: "var(--gray3)", display: "block", marginBottom: 4 }}>SUBJECT</label><input className="inp" name="subject" placeholder="e.g. Python Programming" required /></div>
+              <div><label style={{ fontSize: 11, color: "var(--gray3)", display: "block", marginBottom: 4 }}>SUBJECT</label><input className="inp" name="subject" placeholder="e.g. Python Programming" value={resSubject} onChange={(e) => setResSubject(e.target.value)} required /></div>
               <div><label style={{ fontSize: 11, color: "var(--gray3)", display: "block", marginBottom: 4 }}>TITLE</label><input className="inp" name="title" placeholder="Resource title" required /></div>
               <div><label style={{ fontSize: 11, color: "var(--gray3)", display: "block", marginBottom: 4 }}>TYPE</label><select className="inp" name="rtype"><option>PDF</option><option>Note</option><option>Video</option><option>Quiz</option></select></div>
               <div><label style={{ fontSize: 11, color: "var(--gray3)", display: "block", marginBottom: 4 }}>FILE</label><input type="file" name="file" accept=".pdf,.doc,.docx,.ppt,.pptx,.png,.jpg,.jpeg,.mp4,.txt" /></div>

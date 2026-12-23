@@ -19,7 +19,7 @@ from __future__ import annotations
 import os
 from urllib.parse import parse_qs
 
-from starlette.responses import RedirectResponse
+from starlette.responses import JSONResponse, RedirectResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 ROLES = ("student", "teacher", "parent", "admin")
@@ -133,6 +133,11 @@ class PortalHostMiddleware:
 
         if target is None:
             await self.app(scope, receive, send)
+            return
+        # For SPA fetch requests, return a JSON redirect hint instead of a cross-origin
+        # 302 so the browser navigates the top-level window without CORS failures.
+        if target.startswith("http") and headers.get(b"x-tarvyx-spa") == b"1":
+            await JSONResponse({"redirect": target}, headers={"Cache-Control": "no-store"})(scope, receive, send)
             return
         # 307 keeps a form's POST intact; plain page visits use a normal redirect.
         status = 302 if method in ("GET", "HEAD") else 307

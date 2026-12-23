@@ -3,6 +3,7 @@ import { AuthLayout, type MascotKind } from "@/components/layout/AuthLayout";
 import { Icon } from "@/components/Icon";
 import { PasswordMeter } from "@/components/AccountFields";
 import type { SpaPayload } from "@/types/spa";
+import { currentPortalLoginPath, portalLinkHref, redirectUrlForWrongPortal } from "@/utils/portalHost";
 
 interface LoginFormProps {
   action: string;
@@ -74,9 +75,15 @@ function LoginForm({ action, portal, emailPlaceholder, forgotRole, others = [], 
         <>
           <div className="auth-divider">Other portals</div>
           <nav className="auth-portals" aria-label="Other portals">
-            {others.map((o) => (
-              <a key={o.href} href={o.href}><Icon name={o.icon} size={18} />{o.label}</a>
-            ))}
+            {others.map((o) => {
+              const target = portalLinkHref(o.href);
+              const crossPortal = Boolean(redirectUrlForWrongPortal(o.href));
+              return (
+                <a key={o.href} href={target} data-no-spa={crossPortal ? "" : undefined}>
+                  <Icon name={o.icon} size={18} />{o.label}
+                </a>
+              );
+            })}
           </nav>
         </>
       )}
@@ -205,7 +212,9 @@ export function AdminLoginPage({ payload }: { payload: SpaPayload }) {
         error={c.error}
       />
       <p className="auth-note" style={{ marginTop: 10 }}>
-        <a className="auth-link" href="/login"><Icon name="arrow-left" size={13} /> Back to the student portal</a>
+        <a className="auth-link" href={portalLinkHref("/login")} data-no-spa={redirectUrlForWrongPortal("/login") ? "" : undefined}>
+          <Icon name="arrow-left" size={13} /> Back to the student portal
+        </a>
       </p>
     </AuthLayout>
   );
@@ -243,7 +252,7 @@ export function VerifyOtpPage({ payload }: { payload: SpaPayload }) {
           Send a new code
         </button>
       </form>
-      <p className="auth-note"><a className="auth-link" href={c.login_url || "/login"}><Icon name="arrow-left" size={13} /> Back to sign in</a></p>
+      <p className="auth-note"><a className="auth-link" href={c.login_url || currentPortalLoginPath()}><Icon name="arrow-left" size={13} /> Back to sign in</a></p>
     </AuthLayout>
   );
 }
@@ -331,11 +340,11 @@ export function ForgotPasswordPage({ payload }: { payload: SpaPayload }) {
           </form>
         </>
       ) : (
-        <a href={c.login_url || "/login"} className="auth-btn" style={{ textDecoration: "none" }}>Go to sign in <Icon name="arrow-right" size={18} /></a>
+        <a href={c.login_url || currentPortalLoginPath()} className="auth-btn" style={{ textDecoration: "none" }}>Go to sign in <Icon name="arrow-right" size={18} /></a>
       )}
 
       {step !== "done" && (
-        <p className="auth-note"><a className="auth-link" href={c.login_url || "/login"}><Icon name="arrow-left" size={13} /> Back to sign in</a></p>
+        <p className="auth-note"><a className="auth-link" href={c.login_url || currentPortalLoginPath()}><Icon name="arrow-left" size={13} /> Back to sign in</a></p>
       )}
     </AuthLayout>
   );

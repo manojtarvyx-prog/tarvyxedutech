@@ -40,8 +40,23 @@ export function AdminClassesPage({ payload }: { payload: SpaPayload }) {
   const allTeachers: any[] = c.all_teachers || [];
   const allStudents: any[] = c.all_students || [];
   const classStudents: Record<string, number[]> = c.class_students || {};
+  const teacherClassStudents: Record<string, number[]> = c.teacher_class_students || {};
   const [asgTeacher, setAsgTeacher] = useState("");
   const [asgClass, setAsgClass] = useState(classes[0]?.id ? String(classes[0].id) : "");
+
+  React.useEffect(() => {
+    if (!classes.length) {
+      setAsgClass("");
+      return;
+    }
+    if (!classes.some((cl) => String(cl.id) === String(asgClass))) {
+      setAsgClass(String(classes[0].id));
+    }
+  }, [classes, asgClass]);
+
+  const selectedStudents = asgTeacher
+    ? (teacherClassStudents[`${asgTeacher}:${asgClass}`] || [])
+    : (classStudents[asgClass] || []);
 
   return (
     <AdminLayout title="Classes" page="classes" context={c} assetV={payload.globals.asset_v}>
@@ -62,12 +77,16 @@ export function AdminClassesPage({ payload }: { payload: SpaPayload }) {
             <div className="field">
               <label>2 · Class</label>
               <select className="inp" name="class_id" required value={asgClass} onChange={(e) => setAsgClass(e.target.value)}>
-                {classes.map((cl) => <option key={cl.id} value={cl.id}>{cl.name}</option>)}
+                {classes.map((cl) => (
+                  <option key={cl.id} value={cl.id}>
+                    {cl.subject && cl.subject.toLowerCase() !== cl.name.toLowerCase() ? `${cl.name} (${cl.subject})` : cl.name}
+                  </option>
+                ))}
               </select>
             </div>
             <div className="field">
               <label>3 · Students in this class</label>
-              <PickList key={asgClass} name="student_ids" people={allStudents} selected={classStudents[asgClass] || []} maxHeight={200} />
+              <PickList key={`${asgTeacher}:${asgClass}`} name="student_ids" people={allStudents} selected={selectedStudents} maxHeight={200} />
             </div>
           </div>
           <button className="btn btn-purple" type="submit">Save Assignment</button>

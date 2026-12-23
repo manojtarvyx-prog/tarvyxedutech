@@ -75,7 +75,11 @@ export async function fetchSpaPage(url: string, init?: RequestInit): Promise<Spa
   }
 
   if (ctype.includes("application/json")) {
-    const data = (await res.json()) as SpaPayload;
+    const data = (await res.json()) as SpaPayload & { redirect?: string };
+    if (typeof data?.redirect === "string" && data.redirect) {
+      window.location.assign(data.redirect);
+      return { payload: null, finalUrl: data.redirect, redirected: true, isHtmlFallback: true, status: res.status };
+    }
     return {
       payload: data,
       finalUrl: data.path ? data.path + (data.query ? `?${data.query}` : "") : finalUrl,

@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.middleware.gzip import GZipMiddleware
 from fastapi.templating import Jinja2Templates
+from starlette.concurrency import run_in_threadpool
 from datetime import date, datetime, timedelta, timezone
 from database import (get_db, init_db, apply_initial_admin_password, seed_demo_data, hash_password, verify_password, log_activity,
                       notify_user, PERSON_REFERENCES, demo_seed_disabled)
@@ -487,10 +488,19 @@ def ctx(s, **kwargs):
     xp_pct = min(100, int((s["total_points"] % xp_need) / xp_need * 100))
     return {"student": s, "xp_pct": xp_pct, "xp_needed": xp_need, **kwargs}
 
+def _portal_login_for_request(request: Request) -> str:
+    """Return the login path for the portal subdomain this request arrived on."""
+    raw_host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").split(",")[0]
+    role = portals.role_for_host(raw_host)
+    if role in PORTAL_LOGIN_HINTS:
+        return PORTAL_LOGIN_HINTS[role][1]
+    return "/login"
+
+
 # ── ROOT ─────────────────────────────────────────────────────
 @app.get("/")
 def root(request: Request):
-    return RedirectResponse("/login")
+    return RedirectResponse(_portal_login_for_request(request))
 
 @app.get("/favicon.ico", include_in_schema=False)
 def favicon():
@@ -565,23 +575,42 @@ def compute_daily_goal(conn, student_id):
     return {"today_xp": today_xp, "target_xp": target_xp, "streak": streak,
             "goal_pct": min(100, round(today_xp / target_xp * 100)) if target_xp else 0, "met_today": met_today}
 
-def student_courses(hw_rows):
-    """'Your Courses' derived from the student's real homework, grouped by
-    subject — replaces the old hardcoded 8-subject mock list, so 'View all'
-    (which links to /homework) actually shows the same subjects/tasks."""
-    by_subject = defaultdict(lambda: {"total": 0, "done": 0})
+def student_courses(hw_rows, enrolled_classes=None):
+    """'Your Courses' built from the student's active enrolled courses merged with
+    homework progress (matched case-insensitively by course name / subject)."""
+    by_key = {}
+    for cl in (enrolled_classes or []):
+        label = (cl.get("name") or cl.get("subject") or "General").strip()
+        subj = (cl.get("subject") or "").strip()
+        key = label.lower()
+        by_key[key] = {"subject": label, "alt": subj.lower(), "total": 0, "done": 0}
     for h in hw_rows:
-        d = by_subject[h["subject"] or "General"]
-        d["total"] += 1
-        if h["status"] == "submitted": d["done"] += 1
+        raw = (h["subject"] or "General").strip()
+        hkey = raw.lower()
+        match_key = hkey if hkey in by_key else next(
+            (k for k, v in by_key.items() if v["alt"] and v["alt"] == hkey),
+            None,
+        )
+        if match_key is None:
+            by_key[hkey] = {"subject": raw, "alt": "", "total": 0, "done": 0}
+            match_key = hkey
+        by_key[match_key]["total"] += 1
+        if h["status"] == "submitted":
+            by_key[match_key]["done"] += 1
     courses = []
-    for subject, d in by_subject.items():
+    for d in by_key.values():
         pct = round(d["done"] / d["total"] * 100) if d["total"] else 0
-        status = "Completed" if pct == 100 else ("Not Started" if pct == 0 else "In Progress")
-        sclass = "tag-green" if pct == 100 else ("tag-gray" if pct == 0 else "tag-purple")
-        courses.append({"subject": subject, "total": d["total"], "done": d["done"],
+        if d["total"] == 0:
+            status, sclass = "Enrolled", "tag-purple"
+        elif pct == 100:
+            status, sclass = "Completed", "tag-green"
+        elif pct == 0:
+            status, sclass = "Not Started", "tag-gray"
+        else:
+            status, sclass = "In Progress", "tag-purple"
+        courses.append({"subject": d["subject"], "total": d["total"], "done": d["done"],
                          "pct": pct, "status": status, "sclass": sclass})
-    courses.sort(key=lambda c: c["pct"])
+    courses.sort(key=lambda c: (c["pct"], c["subject"].lower()))
     return courses
 
 def days_until_birthday(dob, today):
@@ -616,6 +645,10 @@ def dashboard(request: Request):
         leaderboard = [dict(r) for r in conn.execute(
             f"SELECT {cols} FROM students ORDER BY total_points DESC, id LIMIT 5").fetchall()]
         hw = [dict(r) for r in conn.execute("SELECT * FROM homework WHERE student_id=?", (s["id"],)).fetchall()]
+        enrolled_classes = [dict(r) for r in conn.execute(
+            """SELECT c.id, c.name, c.subject FROM class_students cs
+               JOIN classes c ON c.id=cs.class_id
+               WHERE cs.student_id=? AND cs.status='active' ORDER BY c.name""", (s["id"],)).fetchall()]
         week = student_week(conn, s["id"])
         notices = recipient_notices(conn, ("all", "students"), "student", s["id"], 5)
         badges = [dict(r) for r in conn.execute("SELECT * FROM badges WHERE student_id=?", (s["id"],)).fetchall()]
@@ -631,7 +664,7 @@ def dashboard(request: Request):
         request=request, page="home", new_user=new_user,
         birthdays=birthdays, new_joiners=new_joiners, leaderboard=leaderboard,
         hw_done=hw_done, hw_pending=hw_pending, hw_total=len(hw),
-        notices=notices, badges=badges, courses=student_courses(hw),
+        notices=notices, badges=badges, courses=student_courses(hw, enrolled_classes),
         mood_today=mood["mood"] if mood else None,
         wof=dict(wof) if wof else None,
         goal=goal, week=week,
@@ -1089,10 +1122,15 @@ def progress(request: Request):
             FROM exam_attempts a JOIN exams e ON e.id=a.exam_id
             WHERE a.student_id=? AND a.status='completed' GROUP BY e.subject ORDER BY e.subject""", (s["id"],))]
         my_teachers = [dict(r) for r in conn.execute(
-            """SELECT DISTINCT t.id,t.full_name,t.subject FROM teachers t
-               JOIN class_teachers ct ON t.id=ct.teacher_id
-               JOIN class_students cs ON ct.class_id=cs.class_id
-               WHERE cs.student_id=? ORDER BY t.full_name""", (s["id"],)).fetchall()]
+            """SELECT DISTINCT t.id, t.full_name, t.subject FROM class_students cs
+               JOIN teachers t ON t.id=cs.teacher_id
+               WHERE cs.student_id=? AND cs.status='active' AND cs.teacher_id IS NOT NULL
+               UNION
+               SELECT DISTINCT t.id, t.full_name, t.subject FROM class_students cs
+               JOIN class_teachers ct ON ct.class_id=cs.class_id
+               JOIN teachers t ON t.id=ct.teacher_id
+               WHERE cs.student_id=? AND cs.status='active' AND cs.teacher_id IS NULL
+               ORDER BY full_name""", (s["id"], s["id"])).fetchall()]
         my_feedback = {r["teacher_id"]: dict(r) for r in conn.execute(
             "SELECT * FROM teacher_feedback WHERE student_id=?", (s["id"],)).fetchall()}
     hw_done = sum(1 for h in hw if h["status"]=="submitted")
@@ -1436,7 +1474,7 @@ def render_verify_otp(request, role, otp, error=None, info=None, sent_failed=Fal
 def verify_otp_get(request: Request, sent: str = "", resent: str = ""):
     role, otp = pending_login(request)
     if not role or not otp:
-        return RedirectResponse("/login")
+        return RedirectResponse(_portal_login_for_request(request))
     return render_verify_otp(request, role, otp, sent_failed=(sent == "0"),
         info="A new code is on its way." if resent == "1" else None)
 
@@ -1444,7 +1482,7 @@ def verify_otp_get(request: Request, sent: str = "", resent: str = ""):
 def verify_otp_post(request: Request, code: str = Form("")):
     role, otp = pending_login(request)
     if not role or not otp:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(_portal_login_for_request(request), status_code=303)
     error = check_otp(otp, code)
     if error:
         return render_verify_otp(request, role, otp, error=error)
@@ -1466,7 +1504,7 @@ def verify_otp_post(request: Request, code: str = Form("")):
 def verify_otp_resend(request: Request):
     role, otp = pending_login(request)
     if not role or not otp:
-        return RedirectResponse("/login", status_code=303)
+        return RedirectResponse(_portal_login_for_request(request), status_code=303)
     if recently_sent(otp):
         return render_verify_otp(request, role, otp,
             error=f"Please wait {OTP_RESEND_SECONDS} seconds before requesting another code.")
@@ -1580,10 +1618,16 @@ def parent_dashboard(request: Request, student_id: int = 0):
         week = {d: [] for d in WEEK_DAYS}
         if sel:
             sel_classes = [dict(r) for r in conn.execute(
-                """SELECT c.name, c.subject, GROUP_CONCAT(t.full_name, ', ') as teachers FROM classes c
+                """SELECT c.name, c.subject,
+                          CASE WHEN cs.teacher_id IS NOT NULL THEN
+                              (SELECT t.full_name FROM teachers t WHERE t.id=cs.teacher_id)
+                          ELSE
+                              (SELECT GROUP_CONCAT(t.full_name, ', ') FROM class_teachers ct
+                               JOIN teachers t ON t.id=ct.teacher_id WHERE ct.class_id=c.id)
+                          END AS teachers
+                   FROM classes c
                    JOIN class_students cs ON cs.class_id=c.id
-                   LEFT JOIN class_teachers ct ON ct.class_id=c.id LEFT JOIN teachers t ON t.id=ct.teacher_id
-                   WHERE cs.student_id=? GROUP BY c.id ORDER BY c.name""", (sel["id"],)).fetchall()]
+                   WHERE cs.student_id=? AND cs.status='active' ORDER BY c.name""", (sel["id"],)).fetchall()]
             bills = bill_totals(conn, [sel["id"]])
             week = student_week(conn, sel["id"])
             hw = [dict(r) for r in conn.execute("SELECT * FROM homework WHERE student_id=? ORDER BY due_date", (sel["id"],)).fetchall()]
@@ -2557,7 +2601,8 @@ def enrol_and_schedule(conn, student_id, student_name, class_value, teacher_id, 
         VALUES (?,?,?,?,?,date('now'))""", (cid, student_id, teacher_id, start_date or "", status))
     if teacher_id:
         conn.execute("INSERT OR IGNORE INTO class_teachers (class_id,teacher_id) VALUES (?,?)", (cid, teacher_id))
-    c = conn.execute("SELECT name FROM classes WHERE id=?", (cid,)).fetchone()
+    c = conn.execute("SELECT name, subject FROM classes WHERE id=?", (cid,)).fetchone()
+    c_subject = (c["subject"] or c["name"]) if c else ""
     t = conn.execute("SELECT full_name FROM teachers WHERE id=?", (teacher_id,)).fetchone() if teacher_id else None
     slot_ids = []
     if day_times:
@@ -2568,7 +2613,7 @@ def enrol_and_schedule(conn, student_id, student_name, class_value, teacher_id, 
         if all(dt in group for dt in day_times):
             slot_ids = [group[dt] for dt in day_times]
         else:
-            slot_ids, conflict = schedule_class_days(conn, cid, teacher_id, day_times, c["name"], "", False,
+            slot_ids, conflict = schedule_class_days(conn, cid, teacher_id, day_times, c_subject, "", False,
                 "#7B5EA7", meeting_link, student_id=student_id)
             if conflict:
                 return cid, conflict
@@ -2599,27 +2644,45 @@ def set_class_roster(conn, class_id, wanted, teacher_id=None):
 
 def student_enrolments(conn, student_id):
     """Every course enrolment of one student with its teacher, start date, status
-    and schedule (its own one-to-one slots, else the class's shared slots)."""
+    and schedule (its own one-to-one slots, else the class's shared slots).
+    Uses bulk queries instead of per-enrolment round trips."""
     rows = [dict(r) for r in conn.execute(
         """SELECT e.*, c.name AS class_name, c.subject, t.full_name AS teacher_name
            FROM class_students e JOIN classes c ON c.id=e.class_id LEFT JOIN teachers t ON t.id=e.teacher_id
            WHERE e.student_id=? ORDER BY CASE e.status WHEN 'active' THEN 0 ELSE 1 END, c.name""",
         (student_id,)).fetchall()]
+    if not rows:
+        return rows
+    cids = [e["class_id"] for e in rows]
+    ph = _placeholders(cids)
+    own_by_class = defaultdict(list)
+    shared_by_class = defaultdict(list)
+    for r in conn.execute(
+        f"""SELECT t.id, t.class_id, t.student_id, t.day, p.start_time, p.end_time, t.meeting_link
+            FROM timetable t JOIN periods p ON p.id=t.period_id
+            WHERE t.class_id IN ({ph}) AND (t.student_id=? OR t.student_id IS NULL)""",
+        [*cids, student_id]).fetchall():
+        d = dict(r)
+        if d["student_id"] == student_id:
+            own_by_class[d["class_id"]].append(d)
+        elif d["student_id"] is None:
+            shared_by_class[d["class_id"]].append(d)
+    teachers_by_class = defaultdict(list)
+    for r in conn.execute(
+        f"""SELECT ct.class_id, t.full_name FROM teachers t
+            JOIN class_teachers ct ON ct.teacher_id=t.id
+            WHERE ct.class_id IN ({ph}) ORDER BY t.full_name""",
+        cids).fetchall():
+        teachers_by_class[r["class_id"]].append(r["full_name"])
     for e in rows:
-        own = [dict(r) for r in conn.execute(
-            f"""SELECT t.id, t.day, p.start_time, p.end_time, t.meeting_link FROM timetable t
-                JOIN periods p ON p.id=t.period_id WHERE t.class_id=? AND t.student_id=?""",
-            (e["class_id"], student_id)).fetchall()]
+        cid = e["class_id"]
+        own = own_by_class.get(cid) or []
         e["own_schedule"] = bool(own)
-        e["slots"] = own or [dict(r) for r in conn.execute(
-            """SELECT t.id, t.day, p.start_time, p.end_time, t.meeting_link FROM timetable t
-               JOIN periods p ON p.id=t.period_id WHERE t.class_id=? AND t.student_id IS NULL""",
-            (e["class_id"],)).fetchall()]
-        e["slots"].sort(key=lambda s: (WEEK_DAYS.index(s["day"]) if s["day"] in WEEK_DAYS else 9, s["start_time"] or ""))
-        e["meeting_link"] = next((s["meeting_link"] for s in e["slots"] if s["meeting_link"]), "")
-        e["class_teachers"] = [r["full_name"] for r in conn.execute(
-            "SELECT t.full_name FROM teachers t JOIN class_teachers ct ON ct.teacher_id=t.id WHERE ct.class_id=?",
-            (e["class_id"],)).fetchall()]
+        slots = own if own else list(shared_by_class.get(cid) or [])
+        slots.sort(key=lambda s: (WEEK_DAYS.index(s["day"]) if s["day"] in WEEK_DAYS else 9, s["start_time"] or ""))
+        e["slots"] = slots
+        e["meeting_link"] = next((s["meeting_link"] for s in slots if s["meeting_link"]), "")
+        e["class_teachers"] = teachers_by_class.get(cid, [])
     return rows
 
 STUDENT_BIO_FIELDS = (
@@ -2722,7 +2785,9 @@ async def admin_student_edit_enrolment(request: Request, student_id: int, class_
         e = conn.execute("SELECT * FROM class_students WHERE class_id=? AND student_id=?", (class_id, student_id)).fetchone()
         if not e:
             return RedirectResponse(f"{back}?error={quote('That enrolment no longer exists.')}#enrolments", status_code=303)
-        cname = conn.execute("SELECT name FROM classes WHERE id=?", (class_id,)).fetchone()["name"]
+        crow = conn.execute("SELECT name, subject FROM classes WHERE id=?", (class_id,)).fetchone()
+        cname = crow["name"]
+        c_subject = crow["subject"] or cname
         conn.execute("UPDATE class_students SET teacher_id=?, start_date=?, status=? WHERE class_id=? AND student_id=?",
             (tid, start_date, status, class_id, student_id))
         if tid:
@@ -2754,7 +2819,7 @@ async def admin_student_edit_enrolment(request: Request, student_id: int, class_
                 else:
                     conn.execute("""INSERT INTO timetable (day,period_id,subject,room,color,is_online,class_id,teacher_id,
                         meeting_link,student_id) VALUES (?,?,?,'','#7B5EA7',?,?,?,?,?)""",
-                        (d, period_id, cname, 1 if link else 0, class_id, tid, link, student_id))
+                        (d, period_id, c_subject, 1 if link else 0, class_id, tid, link, student_id))
             for d, slot_id in own.items():
                 if d not in picked:
                     conn.execute("DELETE FROM timetable WHERE id=?", (slot_id,))
@@ -2833,18 +2898,28 @@ def admin_student_detail(request: Request, student_id: int):
         student = dict(student)
 
         classes = [dict(r) for r in conn.execute(
-            """SELECT c.* FROM classes c JOIN class_students cs ON c.id=cs.class_id
+            """SELECT c.*, cs.teacher_id AS assigned_teacher_id FROM classes c JOIN class_students cs ON c.id=cs.class_id
                WHERE cs.student_id=? ORDER BY c.name""", (student_id,)).fetchall()]
         class_ids = [c["id"] for c in classes]
 
         teachers_by_class = {}
         if class_ids:
-            placeholders = ",".join("?" * len(class_ids))
-            for r in conn.execute(
-                f"""SELECT ct.class_id, t.full_name FROM class_teachers ct
-                    JOIN teachers t ON t.id=ct.teacher_id
-                    WHERE ct.class_id IN ({placeholders}) ORDER BY t.full_name""", class_ids).fetchall():
-                teachers_by_class.setdefault(r["class_id"], []).append(r["full_name"])
+            all_t_names = {r["id"]: r["full_name"] for r in conn.execute("SELECT id, full_name FROM teachers").fetchall()}
+            fallback_ids = [c["id"] for c in classes if not c.get("assigned_teacher_id")]
+            fallback_map = {}
+            if fallback_ids:
+                placeholders = ",".join("?" * len(fallback_ids))
+                for r in conn.execute(
+                    f"""SELECT ct.class_id, t.full_name FROM class_teachers ct
+                        JOIN teachers t ON t.id=ct.teacher_id
+                        WHERE ct.class_id IN ({placeholders}) ORDER BY t.full_name""", fallback_ids).fetchall():
+                    fallback_map.setdefault(r["class_id"], []).append(r["full_name"])
+            for c in classes:
+                atid = c.get("assigned_teacher_id")
+                if atid and atid in all_t_names:
+                    teachers_by_class[c["id"]] = [all_t_names[atid]]
+                elif fallback_map.get(c["id"]):
+                    teachers_by_class[c["id"]] = fallback_map[c["id"]]
 
         homework = [dict(r) for r in conn.execute(
             "SELECT * FROM homework WHERE student_id=? ORDER BY due_date DESC", (student_id,)).fetchall()]
@@ -2880,13 +2955,13 @@ def admin_student_detail(request: Request, student_id: int):
                        tc.full_name as teacher_name
                 FROM timetable t LEFT JOIN periods p ON p.id=t.period_id LEFT JOIN classes c ON c.id=t.class_id
                 LEFT JOIN teachers tc ON tc.id=t.teacher_id
-                WHERE t.class_id IN ({_placeholders(class_ids)})
+                WHERE t.class_id IN ({_placeholders(class_ids)}) AND (t.student_id IS NULL OR t.student_id=?)
                 ORDER BY CASE t.day WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3 WHEN 'Thu' THEN 4
-                         WHEN 'Fri' THEN 5 WHEN 'Sat' THEN 6 ELSE 7 END, p.start_time""", class_ids).fetchall()] if class_ids else []
+                         WHEN 'Fri' THEN 5 WHEN 'Sat' THEN 6 ELSE 7 END, p.start_time""", [*class_ids, student_id]).fetchall()] if class_ids else []
         badges = [dict(r) for r in conn.execute("SELECT * FROM badges WHERE student_id=?", (student_id,)).fetchall()]
         all_classes = [dict(r) for r in conn.execute("SELECT * FROM classes ORDER BY name").fetchall()]
         all_teachers = [dict(r) for r in conn.execute(
-            "SELECT id, full_name FROM teachers WHERE status='active' ORDER BY full_name").fetchall()]
+            "SELECT id, full_name, subject FROM teachers WHERE status='active' ORDER BY full_name").fetchall()]
         week = student_week(conn, student_id)
         enrolments = student_enrolments(conn, student_id)
 
@@ -3132,38 +3207,56 @@ def admin_classes(request: Request):
     if not a: return RedirectResponse("/admin/login")
     with get_db() as conn:
         classes = [dict(r) for r in conn.execute("SELECT * FROM classes ORDER BY name").fetchall()]
-        for c in classes:
-            c["teacher_ids"] = [r["teacher_id"] for r in conn.execute(
-                "SELECT teacher_id FROM class_teachers WHERE class_id=?", (c["id"],)).fetchall()]
-            c["student_ids"] = [r["student_id"] for r in conn.execute(
-                "SELECT student_id FROM class_students WHERE class_id=?", (c["id"],)).fetchall()]
-        all_teachers = [dict(r) for r in conn.execute("SELECT * FROM teachers ORDER BY full_name").fetchall()]
-        all_students = [dict(r) for r in conn.execute("SELECT * FROM students ORDER BY full_name").fetchall()]
+        ct_by_class = defaultdict(list)
+        for r in conn.execute("SELECT class_id, teacher_id FROM class_teachers").fetchall():
+            ct_by_class[r["class_id"]].append(r["teacher_id"])
+        cs_by_class = defaultdict(list)
+        teacher_class_students = defaultdict(list)
+        for r in conn.execute("SELECT class_id, student_id, teacher_id, status FROM class_students").fetchall():
+            cs_by_class[r["class_id"]].append(r["student_id"])
+            if r["status"] == "active":
+                if r["teacher_id"] is not None:
+                    teacher_class_students[f"{r['teacher_id']}:{r['class_id']}"].append(r["student_id"])
+                else:
+                    for tid in ct_by_class.get(r["class_id"], []):
+                        teacher_class_students[f"{tid}:{r['class_id']}"].append(r["student_id"])
+        slots_by_class = defaultdict(list)
+        for r in conn.execute(
+            """SELECT t.class_id, t.day, p.start_time, p.end_time, tc.full_name AS teacher_name FROM timetable t
+               LEFT JOIN periods p ON p.id=t.period_id LEFT JOIN teachers tc ON tc.id=t.teacher_id
+               ORDER BY CASE t.day WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3
+               WHEN 'Thu' THEN 4 WHEN 'Fri' THEN 5 WHEN 'Sat' THEN 6 ELSE 7 END, p.start_time"""
+        ).fetchall():
+            slots_by_class[r["class_id"]].append(dict(r))
+        all_teachers = [dict(r) for r in conn.execute(
+            "SELECT id, full_name, subject, status FROM teachers ORDER BY full_name").fetchall()]
+        all_students = [dict(r) for r in conn.execute(
+            "SELECT id, full_name, status FROM students ORDER BY full_name").fetchall()]
         t_names = {t["id"]: t["full_name"] for t in all_teachers}
         s_names = {s["id"]: s["full_name"] or f"Unnamed #{s['id']}" for s in all_students}
-        for c in classes:
-            c["teacher_names"] = [t_names[i] for i in c["teacher_ids"] if i in t_names]
-            c["student_names"] = [s_names[i] for i in c["student_ids"] if i in s_names]
-            c["slots"] = [dict(r) for r in conn.execute(
-                """SELECT t.day, p.start_time, p.end_time, tc.full_name AS teacher_name FROM timetable t
-                   LEFT JOIN periods p ON p.id=t.period_id LEFT JOIN teachers tc ON tc.id=t.teacher_id
-                   WHERE t.class_id=? ORDER BY CASE t.day WHEN 'Mon' THEN 1 WHEN 'Tue' THEN 2 WHEN 'Wed' THEN 3
-                   WHEN 'Thu' THEN 4 WHEN 'Fri' THEN 5 WHEN 'Sat' THEN 6 ELSE 7 END, p.start_time""", (c["id"],)).fetchall()]
         teacher_classes = defaultdict(list)
         for c in classes:
+            cid = c["id"]
+            c["teacher_ids"] = ct_by_class.get(cid, [])
+            c["student_ids"] = cs_by_class.get(cid, [])
+            c["teacher_names"] = [t_names[i] for i in c["teacher_ids"] if i in t_names]
+            c["student_names"] = [s_names[i] for i in c["student_ids"] if i in s_names]
+            c["slots"] = slots_by_class.get(cid, [])
             for tid in c["teacher_ids"]:
-                teacher_classes[tid].append(c["id"])
+                teacher_classes[tid].append(cid)
     return templates.TemplateResponse("admin_classes.html", admin_ctx(request, a, "classes",
         classes=classes, all_teachers=all_teachers, all_students=all_students,
-        teacher_classes=dict(teacher_classes), class_students={c["id"]: c["student_ids"] for c in classes},
+        teacher_classes=dict(teacher_classes),
+        class_students={c["id"]: c["student_ids"] for c in classes},
+        teacher_class_students=dict(teacher_class_students),
         error=request.query_params.get("error"), success=request.query_params.get("success")))
 
 @app.post("/admin/classes/assign")
 def admin_class_assign(request: Request, teacher_id: str = Form(""), class_id: str = Form(""),
                        student_ids: list[str] = Form([])):
     """Assign students to a teacher's class in one step: pick the teacher, pick (or
-    type) the class, tick the students. The teacher is linked to the class and the
-    ticked students become exactly that class's roster."""
+    type) the class, tick the students. Scoped to this teacher so other teachers'
+    students in the same course are never wiped out."""
     a = get_admin(request)
     if not a: return RedirectResponse("/admin/login")
     if not teacher_id.isdigit():
@@ -3174,14 +3267,29 @@ def admin_class_assign(request: Request, teacher_id: str = Form(""), class_id: s
         if not t or not cid:
             return RedirectResponse(f"/admin/classes?error={quote('Choose a teacher and a class.')}", status_code=303)
         conn.execute("INSERT OR IGNORE INTO class_teachers (class_id,teacher_id) VALUES (?,?)", (cid, t["id"]))
-        before = {r["student_id"] for r in conn.execute("SELECT student_id FROM class_students WHERE class_id=?", (cid,)).fetchall()}
+        existing = conn.execute(
+            "SELECT student_id, teacher_id FROM class_students WHERE class_id=?", (cid,)).fetchall()
+        before_mine = {r["student_id"] for r in existing if r["teacher_id"] == t["id"]}
+        removable = {r["student_id"] for r in existing if r["teacher_id"] in (None, t["id"])}
+        existing_ids = {r["student_id"] for r in existing}
         wanted = {int(s) for s in student_ids if s.isdigit()}
-        set_class_roster(conn, cid, wanted, t["id"])
+        for sid in removable - wanted:
+            conn.execute("DELETE FROM timetable WHERE class_id=? AND student_id=?", (cid, sid))
+            conn.execute("DELETE FROM class_students WHERE class_id=? AND student_id=?", (cid, sid))
+        for sid in wanted:
+            if sid in existing_ids:
+                conn.execute(
+                    "UPDATE class_students SET teacher_id=?, status='active' WHERE class_id=? AND student_id=?",
+                    (t["id"], cid, sid))
+            else:
+                conn.execute(
+                    """INSERT OR IGNORE INTO class_students (class_id,student_id,teacher_id,status,enrolled_on)
+                       VALUES (?,?,?,'active',date('now'))""", (cid, sid, t["id"]))
         cname = conn.execute("SELECT name FROM classes WHERE id=?", (cid,)).fetchone()["name"]
-        for sid in wanted - before:
+        for sid in wanted - before_mine:
             notify_user(conn, "student", sid, f"You've been added to {cname}", f"Teacher: {t['full_name']}")
-        if wanted - before:
-            notify_user(conn, "teacher", t["id"], f"{len(wanted - before)} student(s) added to {cname}", "")
+        if wanted - before_mine:
+            notify_user(conn, "teacher", t["id"], f"{len(wanted - before_mine)} student(s) added to {cname}", "")
     msg = f"{t['full_name']} now teaches {cname} with {len(wanted)} student(s)."
     log_activity("admin", a["id"], a["full_name"], "assign_class", msg)
     return RedirectResponse(f"/admin/classes?success={quote(msg)}", status_code=303)
@@ -3218,7 +3326,14 @@ def admin_class_edit(request: Request, class_id: int, name: str = Form(...), sub
     a = get_admin(request)
     if not a: return RedirectResponse("/admin/login")
     with get_db() as conn:
+        old_cls = conn.execute("SELECT name, subject FROM classes WHERE id=?", (class_id,)).fetchone()
         conn.execute("UPDATE classes SET name=?, subject=?, grade=? WHERE id=?", (name, subject, grade, class_id))
+        new_subj = (subject or name).strip()
+        if old_cls and new_subj:
+            conn.execute(
+                """UPDATE timetable SET subject=?
+                   WHERE class_id=? AND lower(trim(COALESCE(subject,''))) IN (lower(trim(?)), lower(trim(?)), '')""",
+                (new_subj, class_id, old_cls["subject"] or "", old_cls["name"] or ""))
         conn.execute("DELETE FROM class_teachers WHERE class_id=?", (class_id,))
         for tid in teacher_ids:
             conn.execute("INSERT OR IGNORE INTO class_teachers (class_id,teacher_id) VALUES (?,?)", (class_id, int(tid)))
@@ -3490,14 +3605,17 @@ async def admin_timetable_create(request: Request):
     day_times, error = parse_day_times(form)
     if not error and not day_times:
         error = "Tick at least one day for the class."
-    if not error and not subject:
-        error = "Please enter a subject."
     if error:
         return RedirectResponse(f"/admin/timetable?error={quote(error)}", status_code=303)
     with get_db() as conn:
         class_id = resolve_class_id(conn, form.get("class_id"))
         if not class_id:
             return RedirectResponse(f"/admin/timetable?error={quote('Please choose or type a course.')}", status_code=303)
+        if not subject:
+            cls_row = conn.execute("SELECT name, subject FROM classes WHERE id=?", (class_id,)).fetchone()
+            subject = (cls_row["subject"] or cls_row["name"] or "").strip() if cls_row else ""
+        if not subject:
+            return RedirectResponse(f"/admin/timetable?error={quote('Please enter a subject.')}", status_code=303)
         slot_ids, conflict = schedule_class_days(conn, class_id, tid, day_times, subject, form.get("room", ""),
             bool(form.get("is_online")), form.get("color") or "#7B5EA7", meeting_link)
         if conflict:
@@ -3532,6 +3650,10 @@ def admin_timetable_edit(request: Request, slot_id: int, class_id: str = Form(..
         class_id = resolve_class_id(conn, class_id)
         if not class_id:
             return RedirectResponse(f"/admin/timetable?error={quote('Please choose or type a course.')}", status_code=303)
+        subject = (subject or "").strip()
+        if not subject:
+            cls_row = conn.execute("SELECT name, subject FROM classes WHERE id=?", (class_id,)).fetchone()
+            subject = (cls_row["subject"] or cls_row["name"] or "").strip() if cls_row else ""
         period_id = find_or_create_period(conn, start_time, end_time)
         conflict = timetable_conflict(conn, day, period_id, class_id, tid, room, exclude_id=slot_id)
         if conflict:
@@ -4676,9 +4798,10 @@ def ptm(request: Request, student_id: int = 0, day: str = ""):
             doubts= [dict(r) for r in conn.execute("SELECT * FROM doubts WHERE student_id=?", (student_id,)).fetchall()]
             class_ids = teacher_class_ids(conn, t["id"])
             sel_classes = [r["name"] for r in conn.execute(
-                f"""SELECT c.name FROM classes c JOIN class_students cs ON cs.class_id=c.id
-                    WHERE cs.student_id=? AND c.id IN ({_placeholders(class_ids)}) ORDER BY c.name""",
-                [student_id, *class_ids]).fetchall()] if class_ids else []
+                f"""SELECT DISTINCT c.name FROM classes c JOIN class_students cs ON cs.class_id=c.id
+                    WHERE cs.student_id=? AND cs.status='active' AND c.id IN ({_placeholders(class_ids)})
+                      AND {teacher_enrol_sql("cs")} ORDER BY c.name""",
+                [student_id, *class_ids, t["id"], t["id"]]).fetchall()] if class_ids else []
             sel_attendance = [dict(r) for r in conn.execute(
                 f"""SELECT a.*, c.name as class_name FROM attendance a LEFT JOIN classes c ON a.class_id=c.id
                     WHERE a.student_id=? AND a.class_id IN ({_placeholders(class_ids)})
@@ -5938,7 +6061,7 @@ async def admin_permission_guard(request: Request, call_next):
     (see admin_perms.py). Master Admins are never restricted."""
     path = request.url.path
     if path.startswith("/admin") and not admin_perms.ALWAYS_OPEN.match(path):
-        a = get_admin(request)
+        a = await run_in_threadpool(get_admin, request)
         if a:  # not signed in -> the page itself sends them to sign in
             denied = admin_perms.guard(path, request.method, a, is_master_admin(a))
             if denied:
@@ -5959,8 +6082,8 @@ async def force_password_change(request: Request, call_next):
     path = request.url.path
     if not path.startswith(_SETPW_OPEN):
         role = _role_for_path(path)
-        uid = session_user_id(request, role)
-        if uid and _needs_new_password(role, uid):
+        uid = await run_in_threadpool(session_user_id, request, role)
+        if uid and await run_in_threadpool(_needs_new_password, role, uid):
             if request.method == "GET" and "text/html" in request.headers.get("accept", "text/html"):
                 return RedirectResponse(f"/account/set-password?role={role}", status_code=303)
             return JSONResponse({"error": "Please choose a new password first.", "password_required": True}, status_code=403)

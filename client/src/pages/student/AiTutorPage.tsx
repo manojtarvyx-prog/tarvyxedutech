@@ -54,6 +54,9 @@ export function AiTutorPage({ payload }: { payload: SpaPayload }) {
   const topicsCovered: any[] = c.topics_covered || [];
   const coveredSet = new Set(topicsCovered.map((t) => t.topic));
   const [topic, setTopic] = useState<string>(c.active_subject || "Python Programming");
+  useEffect(() => {
+    if (c.active_subject) setTopic(String(c.active_subject));
+  }, [c.active_subject]);
   const [messages, setMessages] = useState<ChatMsg[]>(() =>
     (c.history || []).map((m: any) => ({
       role: m.role === "user" ? "user" : "assistant",

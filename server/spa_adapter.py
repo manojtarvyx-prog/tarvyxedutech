@@ -218,6 +218,12 @@ class SPATemplates(Jinja2Templates):
                                              status_code=status_code, headers=headers)
                 if shell is not None:
                     return shell
+            import portals
+            if request.method in ("GET", "HEAD") and portals.enabled():
+                full_path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+                portal_target = portals.portal_url(full_path)
+                if portal_target.startswith("http"):
+                    return RedirectResponse(portal_target, status_code=302, headers={"Cache-Control": "no-store"})
             origin = (os.getenv("FRONTEND_URL") or os.getenv("SITE_URL") or "").strip().rstrip("/")
             target = urlsplit(origin)
             if (request.method in ("GET", "HEAD") and target.scheme == "https"
