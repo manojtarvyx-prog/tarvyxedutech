@@ -18,6 +18,7 @@ import html
 import os
 import smtplib
 import ssl
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
@@ -112,6 +113,37 @@ def send_email(to_email: str, subject: str, body_text: str, body_html: str | Non
     except Exception as e:
         print(f"[email:ERROR] to={to_email} subject={subject!r}: {e}")
         return False, f"The email could not be sent ({type(e).__name__}). Copy or print the details instead."
+
+
+_EMAIL_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tarvyx-mail")
+
+
+def send_email_async(to_email: str, subject: str, body_text: str, body_html: str | None = None) -> tuple[bool, str | None]:
+    """Queue an email on the bounded background pool so HTTP requests (especially
+    concurrent logins) never block waiting for SMTP."""
+    if not to_email:
+        return False, "No email address on file for this account."
+    if not email_configured():
+        return send_email(to_email, subject, body_text, body_html)
+    _EMAIL_POOL.submit(send_email, to_email, subject, body_text, body_html)
+    return True, None
+
+
+def send_otp_email_async(portal_label: str, full_name: str, to_email: str, code: str,
+                         purpose: str = "login", valid_minutes: int = 10) -> tuple[bool, str | None]:
+    """Background version of send_otp_email: returns immediately when SMTP is configured."""
+    if not email_configured():
+        return send_otp_email(portal_label, full_name, to_email, code, purpose, valid_minutes)
+    _EMAIL_POOL.submit(send_otp_email, portal_label, full_name, to_email, code, purpose, valid_minutes)
+    return True, None
+
+
+def send_notice_async(to_email: str, subject: str, title: str, lines: list[str], tone: str = "info") -> tuple[bool, str | None]:
+    """Background version of send_notice."""
+    if not email_configured():
+        return send_notice(to_email, subject, title, lines, tone)
+    _EMAIL_POOL.submit(send_notice, to_email, subject, title, lines, tone)
+    return True, None
 
 
 # ── layout ─────────────────────────────────────────────────────────────────

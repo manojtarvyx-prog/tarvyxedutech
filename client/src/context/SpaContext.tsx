@@ -69,6 +69,13 @@ const INSTANT_LOGIN_TEMPLATES: Record<string, string> = {
   "/admin/login": "admin_login.html",
 };
 
+const LOGIN_TARGET_PRELOAD: Record<string, string> = {
+  "/login": "/dashboard",
+  "/teacher/login": "/teacher/studio",
+  "/parent/login": "/parent/dashboard",
+  "/admin/login": "/admin",
+};
+
 function instantLoginPayload(pathname: string, rawSearch: string): SpaPayload | null {
   const tpl = INSTANT_LOGIN_TEMPLATES[pathname];
   if (!tpl) return null;
@@ -302,6 +309,11 @@ export function SpaProvider({ children }: { children: React.ReactNode }) {
       if (action && isDownloadOrExternalUrl(action)) {
         form.submit();
         return;
+      }
+      const actionPath = (action || window.location.pathname).split("?")[0];
+      const preloadTarget = LOGIN_TARGET_PRELOAD[actionPath];
+      if (preloadTarget) {
+        preloadAssetsForPath(preloadTarget, assetVRef.current);
       }
       const reqId = ++activeReqRef.current;
       setLoading(true);

@@ -16,6 +16,8 @@ for _env_path in (
 import csv
 import io
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
+import threading as _threading
 from markupsafe import Markup
 from fastapi import FastAPI, Request, Form, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, JSONResponse, FileResponse, Response, StreamingResponse
@@ -27,8 +29,8 @@ from starlette.concurrency import run_in_threadpool
 from datetime import date, datetime, timedelta, timezone
 from database import (get_db, init_db, apply_initial_admin_password, seed_demo_data, hash_password, verify_password, log_activity,
                       notify_user, PERSON_REFERENCES, demo_seed_disabled)
-from email_utils import (send_password_change_email, send_otp_email, email_configured, send_email, send_welcome_email,
-                         send_password_changed_notice, send_notice, site_url)
+from email_utils import (send_password_change_email, send_otp_email, send_otp_email_async, email_configured, send_email, send_welcome_email,
+                         send_password_changed_notice, send_notice, send_notice_async, site_url)
 from security import SecurityMiddleware, csp_nonce, client_ip as _security_client_ip
 import portals
 import admin_perms
@@ -347,9 +349,30 @@ _CROSS_SITE_COOKIES = os.environ.get("CROSS_SITE_COOKIES", "").strip() == "1" or
 _COOKIE_SAMESITE = "none" if _CROSS_SITE_COOKIES else "lax"
 _COOKIE_SECURE = _CROSS_SITE_COOKIES or os.environ.get("COOKIE_SECURE", "").strip() == "1"
 
-def set_session(resp, role, user_id):
+_BG_POOL = ThreadPoolExecutor(max_workers=4, thread_name_prefix="tarvyx-bg")
+_TTL_CACHE = {}
+_TTL_LOCK = _threading.Lock()
+
+
+def _ttl_cache(key, ttl_seconds, compute):
+    """Short-lived in-memory cache for shared school-wide read-only queries."""
+    now = _time.monotonic()
+    with _TTL_LOCK:
+        hit = _TTL_CACHE.get(key)
+        if hit is not None and hit[0] > now:
+            return hit[1]
+    val = compute()
+    with _TTL_LOCK:
+        _TTL_CACHE[key] = (now + ttl_seconds, val)
+    return val
+
+
+def set_session(resp, role, user_id, password_hash=None):
     expires = int(datetime.now(timezone.utc).timestamp()) + SESSION_HOURS[role] * 3600
-    fp = _password_fingerprint(role, user_id, fresh=True) or ""   # fresh: the password may have just changed
+    if password_hash is not None:
+        fp = (password_hash or "")[-16:]
+    else:
+        fp = _password_fingerprint(role, user_id, fresh=True) or ""   # fresh: the password may have just changed
     sig = _sign(f"{role}:{user_id}:{expires}:{fp}")
     resp.set_cookie(SESSION_COOKIES[role], f"{user_id}.{expires}.{sig}",
                     max_age=SESSION_HOURS[role] * 3600, httponly=True,
@@ -454,12 +477,16 @@ get_teacher = _memo_user(get_teacher, "teacher")
 get_admin = _memo_user(get_admin, "admin")
 get_parent = _memo_user(get_parent, "parent")
 
-def find_account_by_email(conn, email):
+def find_account_by_email(conn, email, preferred_role=None):
     """Returns (role, row) for whichever of students/teachers/admins/parents holds
-    this email or user ID (e.g. STU-2026-0001), case-insensitive, or (None, None)."""
+    this email or user ID (e.g. STU-2026-0001), case-insensitive, or (None, None).
+    Checks `preferred_role` first so normal portal logins use 1 query instead of 4."""
     email = (email or "").strip()
     column = "email" if "@" in email else "member_id"
-    for role, table in (("student", "students"), ("teacher", "teachers"), ("admin", "admins"), ("parent", "parents")):
+    order = [("student", "students"), ("teacher", "teachers"), ("admin", "admins"), ("parent", "parents")]
+    if preferred_role:
+        order.sort(key=lambda item: 0 if item[0] == preferred_role else 1)
+    for role, table in order:
         row = conn.execute(f"SELECT * FROM {table} WHERE lower({column})=lower(?)", (email,)).fetchone()
         if row: return role, row
     return None, None
@@ -517,7 +544,7 @@ def login_post(request: Request, email: str = Form(""), password: str = Form("")
     if not email.strip() or not password:
         return templates.TemplateResponse("login.html", {"request": request, "error": "Please enter your email (or user ID) and password."})
     with get_db() as conn:
-        role, row = find_account_by_email(conn, email)
+        role, row = find_account_by_email(conn, email, preferred_role="student")
     if role in ("teacher", "admin", "parent"):
         return templates.TemplateResponse("login.html", {"request": request,
             "error": "Access Denied: You do not have permission to access the Student Portal."})
@@ -637,13 +664,23 @@ def dashboard(request: Request):
         # Only the few rows each block needs (this page used to load every student).
         cols = "id, full_name, avatar_emoji, grade, dob, joined_on, total_points, level"
         today_str = date.today().strftime("%m-%d")
-        birthdays = [dict(r) for r in conn.execute(
-            f"SELECT {cols} FROM students WHERE status='active' AND substr(dob, 6, 5)=? ORDER BY CASE WHEN id=? THEN 0 ELSE 1 END,full_name LIMIT 10", (today_str,s["id"])).fetchall()]
-        cutoff = (datetime.now()-timedelta(days=14)).strftime("%Y-%m-%d")
-        new_joiners = [dict(r) for r in conn.execute(
-            f"SELECT {cols} FROM students WHERE joined_on>=? AND id<>? ORDER BY joined_on DESC LIMIT 5", (cutoff, s["id"])).fetchall()]
-        leaderboard = [dict(r) for r in conn.execute(
-            f"SELECT {cols} FROM students ORDER BY total_points DESC, id LIMIT 5").fetchall()]
+        cutoff = (datetime.now() - timedelta(days=14)).strftime("%Y-%m-%d")
+        raw_birthdays = _ttl_cache(("dash_bdays", today_str), 60, lambda: [
+            dict(r) for r in conn.execute(
+                f"SELECT {cols} FROM students WHERE status='active' AND substr(dob, 6, 5)=? ORDER BY full_name LIMIT 10",
+                (today_str,)).fetchall()
+        ])
+        birthdays = sorted(raw_birthdays, key=lambda r: (0 if r["id"] == s["id"] else 1, r["full_name"] or ""))
+        raw_joiners = _ttl_cache(("dash_joiners", cutoff), 60, lambda: [
+            dict(r) for r in conn.execute(
+                f"SELECT {cols} FROM students WHERE joined_on>=? ORDER BY joined_on DESC LIMIT 6",
+                (cutoff,)).fetchall()
+        ])
+        new_joiners = [r for r in raw_joiners if r["id"] != s["id"]][:5]
+        leaderboard = _ttl_cache("dash_leaderboard", 30, lambda: [
+            dict(r) for r in conn.execute(
+                f"SELECT {cols} FROM students ORDER BY total_points DESC, id LIMIT 5").fetchall()
+        ])
         hw = [dict(r) for r in conn.execute("SELECT * FROM homework WHERE student_id=?", (s["id"],)).fetchall()]
         enrolled_classes = [dict(r) for r in conn.execute(
             """SELECT c.id, c.name, c.subject FROM class_students cs
@@ -654,9 +691,11 @@ def dashboard(request: Request):
         badges = [dict(r) for r in conn.execute("SELECT * FROM badges WHERE student_id=?", (s["id"],)).fetchall()]
         mood = conn.execute("SELECT mood FROM moods WHERE student_id=? AND logged_on=?",
                             (s["id"], date.today().strftime("%Y-%m-%d"))).fetchone()
-        wof = conn.execute("""SELECT w.*,st.full_name,st.avatar_emoji,p.title as proj_title
+        wof_row = _ttl_cache("dash_wof", 60, lambda: (
+            lambda r: dict(r) if r else None
+        )(conn.execute("""SELECT w.*,st.full_name,st.avatar_emoji,p.title as proj_title
             FROM wall_of_fame w JOIN students st ON w.student_id=st.id
-            JOIN projects p ON w.project_id=p.id ORDER BY w.id DESC LIMIT 1""").fetchone()
+            JOIN projects p ON w.project_id=p.id ORDER BY w.id DESC LIMIT 1""").fetchone()))
         goal = compute_daily_goal(conn, s["id"])
     hw_done = sum(1 for h in hw if h["status"]=="submitted")
     hw_pending = len(hw) - hw_done
@@ -666,7 +705,7 @@ def dashboard(request: Request):
         hw_done=hw_done, hw_pending=hw_pending, hw_total=len(hw),
         notices=notices, badges=badges, courses=student_courses(hw, enrolled_classes),
         mood_today=mood["mood"] if mood else None,
-        wof=dict(wof) if wof else None,
+        wof=wof_row,
         goal=goal, week=week,
         now_hour=datetime.now().hour))
     resp.delete_cookie("tarvyx_new")
@@ -1282,7 +1321,7 @@ def teacher_login_post(request: Request, email: str = Form(""), password: str = 
     if not email.strip() or not password:
         return templates.TemplateResponse("teacher_login.html", {"request": request, "error": "Please enter your email (or user ID) and password."})
     with get_db() as conn:
-        role, row = find_account_by_email(conn, email)
+        role, row = find_account_by_email(conn, email, preferred_role="teacher")
     if role in ("student", "admin", "parent"):
         return templates.TemplateResponse("teacher_login.html", {"request": request,
             "error": "Access Denied: You do not have permission to access the Teacher Portal."})
@@ -1310,7 +1349,7 @@ def admin_login_post(request: Request, email: str = Form(""), password: str = Fo
     if not email.strip() or not password:
         return templates.TemplateResponse("admin_login.html", {"request": request, "error": "Please enter your email (or user ID) and password."})
     with get_db() as conn:
-        role, row = find_account_by_email(conn, email)
+        role, row = find_account_by_email(conn, email, preferred_role="admin")
     if role in ("student", "teacher", "parent"):
         return templates.TemplateResponse("admin_login.html", {"request": request,
             "error": "Access Denied: You do not have permission to access the Admin Portal."})
@@ -1325,7 +1364,7 @@ def admin_login_post(request: Request, email: str = Form(""), password: str = Fo
             },
         )
     resp = RedirectResponse("/admin", status_code=303)
-    set_session(resp, "admin", row["id"])
+    set_session(resp, "admin", row["id"], password_hash=row["password_hash"])
     return resp
 
 @app.get("/admin/logout")
@@ -1344,7 +1383,7 @@ def parent_login_post(request: Request, email: str = Form(""), password: str = F
     if not email.strip() or not password:
         return templates.TemplateResponse("parent_login.html", {"request": request, "error": "Please enter your email (or user ID) and password."})
     with get_db() as conn:
-        role, row = find_account_by_email(conn, email)
+        role, row = find_account_by_email(conn, email, preferred_role="parent")
     if role in ("student", "teacher", "admin"):
         return templates.TemplateResponse("parent_login.html", {"request": request,
             "error": "Access Denied: You do not have permission to access the Parent Portal."})
@@ -1393,11 +1432,12 @@ def mask_email(email):
     if len(name) <= 2: return f"{name[:1]}***@{domain}"
     return f"{name[0]}***{name[-1]}@{domain}"
 
-def issue_otp(role, row, purpose, token="", payload=""):
+def issue_otp(role, row, purpose, token="", payload="", async_send=False):
     """Create a fresh 6-digit code for this account (voiding any earlier unused one
     for the same purpose), email it to row['email'], and return (email_ok, email_error).
     `payload` holds a pending change (e.g. a new password hash) applied only once the
-    code is confirmed."""
+    code is confirmed. With `async_send=True`, dispatches SMTP in the background so
+    concurrent logins never stall waiting on Gmail."""
     code = f"{secrets.randbelow(1_000_000):06d}"
     with get_db() as conn:
         conn.execute("UPDATE otp_codes SET used=1 WHERE role=? AND user_id=? AND purpose=? AND used=0",
@@ -1406,13 +1446,14 @@ def issue_otp(role, row, purpose, token="", payload=""):
             VALUES (?,?,?,?,?,?,?,?)""",
             (role, row["id"], row["email"].lower(), purpose, _code_hash(code),
              _sign(f"tok:{token}") if token else "", _utc_now_str(OTP_VALID_MINUTES), payload))
-    return send_otp_email(RESET_ROLES[role][2], row["full_name"], row["email"], code, purpose, OTP_VALID_MINUTES)
+    sender = send_otp_email_async if async_send else send_otp_email
+    return sender(RESET_ROLES[role][2], row["full_name"], row["email"], code, purpose, OTP_VALID_MINUTES)
 
 def send_email_notice(to_email, subject, body):
     """Security notice (password/email changed). Never blocks the action itself."""
     try:
         lines = [l.strip() for l in body.replace("— TarvyX Edutech", "").split("\n\n") if l.strip()]
-        send_notice(to_email, subject, subject.replace("Your TarvyX Edutech ", "Your ").capitalize(), lines, "warn")
+        send_notice_async(to_email, subject, subject.replace("Your TarvyX Edutech ", "Your ").capitalize(), lines, "warn")
     except Exception:
         pass
 
@@ -1445,10 +1486,10 @@ def begin_login(role, row):
     verification step. Only a correct code turns this into a real session."""
     if not LOGIN_OTP_ENABLED:
         resp = RedirectResponse(login_destination(role, row), status_code=303)
-        set_session(resp, role, row["id"])
+        set_session(resp, role, row["id"], password_hash=row["password_hash"])
         return resp
     token = secrets.token_urlsafe(24)
-    email_ok, _ = issue_otp(role, row, "login", token)
+    email_ok, _ = issue_otp(role, row, "login", token, async_send=True)
     resp = RedirectResponse("/verify-otp" + ("" if email_ok else "?sent=0"), status_code=303)
     resp.set_cookie(LOGIN_OTP_COOKIE, f"{role}:{token}", max_age=OTP_VALID_MINUTES * 60,
                     httponly=True, samesite=_COOKIE_SAMESITE, secure=_COOKIE_SECURE)
@@ -1489,15 +1530,14 @@ def verify_otp_post(request: Request, code: str = Form("")):
     table, login_url, _, _ = OTP_ROLES[role]
     with get_db() as conn:
         row = conn.execute(f"SELECT * FROM {table} WHERE id=? AND status='active'", (otp["user_id"],)).fetchone()
+        if row and role == "teacher":
+            conn.execute("UPDATE teachers SET last_login_at=datetime('now') WHERE id=?", (row["id"],))
     if not row:
         return RedirectResponse(login_url, status_code=303)
-    if role == "teacher":
-        with get_db() as conn:
-            conn.execute("UPDATE teachers SET last_login_at=datetime('now') WHERE id=?", (row["id"],))
     resp = RedirectResponse(login_destination(role, row), status_code=303)
-    set_session(resp, role, row["id"])
+    set_session(resp, role, row["id"], password_hash=row["password_hash"])
     resp.delete_cookie(LOGIN_OTP_COOKIE)
-    log_activity(role, row["id"], row["full_name"], "login_verified", "Signed in with email code")
+    _BG_POOL.submit(log_activity, role, row["id"], row["full_name"], "login_verified", "Signed in with email code")
     return resp
 
 @app.post("/verify-otp/resend", response_class=HTMLResponse)
@@ -1514,7 +1554,7 @@ def verify_otp_resend(request: Request):
     if not row:
         return RedirectResponse(OTP_ROLES[role][1], status_code=303)
     token = (request.cookies.get(LOGIN_OTP_COOKIE) or "").partition(":")[2]
-    email_ok, _ = issue_otp(role, row, "login", token)
+    email_ok, _ = issue_otp(role, row, "login", token, async_send=True)
     return RedirectResponse("/verify-otp?" + ("resent=1" if email_ok else "sent=0"), status_code=303)
 
 # ── FORGOT PASSWORD (student / teacher / parent / admin self-service, via emailed code) ──
@@ -1554,7 +1594,7 @@ def forgot_password_post(request: Request, role: str = Form("student"), email: s
             error="Please enter the email address on your account."))
     row = active_account(role, email)
     if row and not recently_sent(latest_reset_otp(role, row["id"])):
-        issue_otp(role, row, "reset")
+        issue_otp(role, row, "reset", async_send=True)
     return templates.TemplateResponse("forgot_password.html", forgot_ctx(request, role, "code", email=email,
         info=f"If an active {RESET_ROLES[role][2]} account uses {email}, a 6-digit code has been sent to it."))
 
@@ -1958,13 +1998,19 @@ def admin_dashboard(request: Request):
     a = get_admin(request)
     if not a: return RedirectResponse("/admin/login")
     with get_db() as conn:
+        c_row = conn.execute("""SELECT
+            (SELECT COUNT(*) FROM students) AS students,
+            (SELECT COUNT(*) FROM teachers) AS teachers,
+            (SELECT COUNT(*) FROM classes) AS classes,
+            (SELECT COUNT(*) FROM parents) AS parents,
+            (SELECT COUNT(*) FROM students WHERE status!='active')
+              + (SELECT COUNT(*) FROM teachers WHERE status!='active') AS disabled""").fetchone()
         counts = {
-            "students": conn.execute("SELECT COUNT(*) c FROM students").fetchone()["c"],
-            "teachers": conn.execute("SELECT COUNT(*) c FROM teachers").fetchone()["c"],
-            "classes": conn.execute("SELECT COUNT(*) c FROM classes").fetchone()["c"],
-            "parents": conn.execute("SELECT COUNT(*) c FROM parents").fetchone()["c"],
-            "disabled": conn.execute("SELECT COUNT(*) c FROM students WHERE status!='active'").fetchone()["c"]
-                      + conn.execute("SELECT COUNT(*) c FROM teachers WHERE status!='active'").fetchone()["c"],
+            "students": c_row["students"],
+            "teachers": c_row["teachers"],
+            "classes": c_row["classes"],
+            "parents": c_row["parents"],
+            "disabled": c_row["disabled"],
         }
         bills = bill_totals(conn)
         counts["revenue"], counts["pending"] = bills["paid"], bills["pending"]

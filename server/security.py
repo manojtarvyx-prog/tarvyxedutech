@@ -25,6 +25,7 @@ import secrets
 import threading
 import contextvars
 from collections import defaultdict, deque
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlsplit
 
 from starlette.concurrency import run_in_threadpool
@@ -152,6 +153,9 @@ class _Throttle:
     def __init__(self):
         self.memory = _MemoryThrottle()
         self._ready = False
+        self._ensure_lock = threading.Lock()
+        self._pool = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tarvyx-throttle")
+        self._last_prune = 0.0
 
     @staticmethod
     def _k(key):
@@ -165,12 +169,18 @@ class _Throttle:
     def _ensure(self, conn):
         if self._ready:
             return
-        conn.execute("CREATE TABLE IF NOT EXISTS login_failures (k TEXT NOT NULL, at REAL NOT NULL)")
-        conn.execute("CREATE INDEX IF NOT EXISTS idx_login_failures_k ON login_failures (k, at)")
-        self._ready = True
+        with self._ensure_lock:
+            if self._ready:
+                return
+            conn.execute("CREATE TABLE IF NOT EXISTS login_failures (k TEXT NOT NULL, at REAL NOT NULL)")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_login_failures_k ON login_failures (k, at)")
+            self._ready = True
 
     def blocked_for(self, key):
         now = time.time()
+        mem_wait = self.memory.blocked_for(key)
+        if mem_wait > 0:
+            return mem_wait
         try:
             with self._db() as conn:
                 self._ensure(conn)
@@ -190,19 +200,25 @@ class _Throttle:
             with self._db() as conn:
                 self._ensure(conn)
                 conn.execute("INSERT INTO login_failures (k, at) VALUES (?, ?)", (self._k(key), now))
-                # keep the table small: forget anything older than one window
-                conn.execute("DELETE FROM login_failures WHERE at<?", (now - LOGIN_WINDOW,))
+                # Prune old rows at most once per minute instead of every failed login.
+                if now - self._last_prune >= 60:
+                    self._last_prune = now
+                    conn.execute("DELETE FROM login_failures WHERE at<?", (now - LOGIN_WINDOW,))
+        except Exception:
+            pass
+
+    def _clear_db(self, key_str):
+        try:
+            with self._db() as conn:
+                self._ensure(conn)
+                conn.execute("DELETE FROM login_failures WHERE k=?", (key_str,))
         except Exception:
             pass
 
     def clear(self, key):
         self.memory.clear(key)
-        try:
-            with self._db() as conn:
-                self._ensure(conn)
-                conn.execute("DELETE FROM login_failures WHERE k=?", (self._k(key),))
-        except Exception:
-            pass
+        # Clear asynchronously so successful concurrent logins never wait on a DB DELETE.
+        self._pool.submit(self._clear_db, self._k(key))
 
 
 throttle = _Throttle()
